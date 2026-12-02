@@ -1,0 +1,23 @@
+{
+  "object": "instagram",
+  "entry": [
+    {
+      "id": "{{instagram_account_id}}",
+      "messaging": [
+        {
+          "sender": {
+            "id": "{{instagram_customer_id}}"
+          },
+          "recipient": {
+            "id": "{{instagram_account_id}}"
+          },
+          "timestamp": "{{timestamp_ms}}",
+          "message": {
+            "mid": "ig.{{event_id}}",
+            "text": "Halo kak, tokonya buka jam berapa? Ada americano?"
+          }
+        }
+      ]
+    }
+  ]
+}

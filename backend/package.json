@@ -1,0 +1,32 @@
+{
+  "name": "@cardi/backend",
+  "private": true,
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env ../node_modules/@nestjs/cli/bin/nest.js start --watch --preserveWatchOutput",
+    "build": "nest build",
+    "start": "node --env-file-if-exists=.env dist/main.js",
+    "db:generate": "prisma generate",
+    "db:deploy": "prisma migrate deploy",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/throttler": "^6.7.1",
+    "@prisma/client": "^6.19.3",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.6",
+    "cookie-parser": "^1.4.7",
+    "google-auth-library": "^11.3.4",
+    "prisma": "^6.19.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "sharp": "^0.35.5"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

@@ -1,0 +1,1022 @@
+{
+  "info": {
+    "name": "Cardi · Local customer simulation",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run npm run dev:simulation, import the generated local environment and run folders in order. Local onboarding simulates successful provider authorization. WhatsApp/Instagram bodies resemble text webhooks; Shopee is a Cardi-local contract. Every callback is HMAC signed with a simulation secret and scoped to the logged-in vendor. Vertex AI is real; replies are stored locally, never sent to a provider. Wait requests automatically poll in Collection Runner; with Send, repeat until REPLIED. This collection needs the Postman desktop app/agent."
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const token = pm.environment.get('session_token');",
+          "if (token && !['/auth/register', '/auth/login'].some(path => pm.request.url.toString().endsWith(path))) pm.request.headers.upsert({key:'Cookie', value:'cardi_session=' + token});"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "00 · Vendor session",
+      "item": [
+        {
+          "name": "Register fake vendor (safe to repeat)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\",\n  \"vendorName\": \"{{business_name}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Vendor registered or already exists\", () => pm.expect(pm.response.code).to.be.oneOf([201,409]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login vendor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "const cookie = pm.response.headers.get('Set-Cookie') || ''; const match = cookie.match(/cardi_session=([a-f0-9]{64})/); if (!match) throw new Error('Login did not return a session cookie.'); pm.environment.set('session_token', match[1]);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Current vendor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/auth/me"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 · Successful account integrations",
+      "item": [
+        {
+          "name": "whatsapp · successful simulated authorization",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/integrations/whatsapp",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"externalId\": \"{{whatsapp_account_id}}\",\n  \"businessName\": \"{{business_name}}\",\n  \"businessId\": \"{{business_id}}\",\n  \"phoneNumber\": \"{{business_phone}}\",\n  \"username\": \"kopi_cardi_whatsapp_demo\",\n  \"knowledge\": \"{{business_knowledge}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "if (pm.response.code < 300) pm.environment.set('whatsapp_connection_id', pm.response.json().connection.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "instagram · successful simulated authorization",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/integrations/instagram",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"externalId\": \"{{instagram_account_id}}\",\n  \"businessName\": \"{{business_name}}\",\n  \"businessId\": \"{{business_id}}\",\n  \"phoneNumber\": \"{{business_phone}}\",\n  \"username\": \"kopi_cardi_instagram_demo\",\n  \"knowledge\": \"{{business_knowledge}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "if (pm.response.code < 300) pm.environment.set('instagram_connection_id', pm.response.json().connection.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "shopee · successful simulated authorization",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/integrations/shopee",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"externalId\": \"{{shopee_account_id}}\",\n  \"businessName\": \"{{business_name}}\",\n  \"businessId\": \"{{business_id}}\",\n  \"phoneNumber\": \"{{business_phone}}\",\n  \"username\": \"kopi_cardi_shopee_demo\",\n  \"knowledge\": \"{{business_knowledge}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "if (pm.response.code < 300) pm.environment.set('shopee_connection_id', pm.response.json().connection.id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 · Customer message callbacks",
+      "item": [
+        {
+          "name": "WhatsApp · customer texts business phone",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/webhooks/whatsapp",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"object\": \"whatsapp_business_account\",\n  \"entry\": [\n    {\n      \"id\": \"{{business_id}}\",\n      \"changes\": [\n        {\n          \"field\": \"messages\",\n          \"value\": {\n            \"messaging_product\": \"whatsapp\",\n            \"metadata\": {\n              \"display_phone_number\": \"{{business_phone}}\",\n              \"phone_number_id\": \"{{whatsapp_account_id}}\"\n            },\n            \"contacts\": [\n              {\n                \"profile\": {\n                  \"name\": \"{{customer_name}}\"\n                },\n                \"wa_id\": \"{{customer_phone}}\"\n              }\n            ],\n            \"messages\": [\n              {\n                \"from\": \"{{customer_phone}}\",\n                \"id\": \"wamid.{{event_id}}\",\n                \"timestamp\": \"{{timestamp_seconds}}\",\n                \"type\": \"text\",\n                \"text\": {\n                  \"body\": \"Halo, kopi susu harganya berapa? Bisa kirim ke Jakarta?\"\n                }\n              }\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "if (pm.response.code < 300) { pm.environment.set('callback_id', pm.response.json().callback.id); pm.environment.set('whatsapp_callback_id', pm.response.json().callback.id); pm.environment.set('poll_count', '0'); }"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('event_id', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.variables.set('timestamp_seconds', String(Math.floor(Date.now() / 1000)));",
+                  "pm.variables.set('timestamp_ms', String(Date.now()));",
+                  "",
+                  "const cardiCrypto = require('crypto-js');",
+                  "const secret = pm.environment.get('simulation_secret');",
+                  "if (!secret) throw new Error('Import and select Cardi.local.postman_environment.json first.');",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "pm.request.headers.upsert({key:'X-Hub-Signature-256', value:'sha256=' + cardiCrypto.HmacSHA256(raw, secret).toString(cardiCrypto.enc.Hex)});",
+                  "",
+                  "pm.environment.set('last_whatsapp_raw', raw);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wait for Vertex reply · WhatsApp",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/callbacks/{{callback_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "const result = pm.response.json();",
+                  "const count = Number(pm.environment.get('poll_count') || '0') + 1;",
+                  "pm.environment.set('poll_count', String(count));",
+                  "if (result.status === 'REPLIED') {",
+                  "  pm.test('Vertex generated a reply', () => pm.expect(result.reply).to.be.a('string').and.not.empty);",
+                  "  pm.environment.set('last_bot_reply', result.reply);",
+                  "} else if (['PAUSED', 'SUPERSEDED'].includes(result.status)) {",
+                  "  pm.environment.set('last_callback_status', result.status);",
+                  "  console.log('Bot reply paused or superseded. Open Chat to review or return to bot mode.');",
+                  "} else if (result.status === 'FAILED' || !['PENDING', 'PROCESSING', 'REPLIED'].includes(result.status) || count >= 60 || pm.response.code >= 300) {",
+                  "  pm.test('Vertex reply available', () => { throw new Error(result.error || 'Reply timed out; inspect callback and Google credentials.'); });",
+                  "  pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 2000);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Instagram · customer sends DM",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/webhooks/instagram",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"object\": \"instagram\",\n  \"entry\": [\n    {\n      \"id\": \"{{instagram_account_id}}\",\n      \"messaging\": [\n        {\n          \"sender\": {\n            \"id\": \"{{instagram_customer_id}}\"\n          },\n          \"recipient\": {\n            \"id\": \"{{instagram_account_id}}\"\n          },\n          \"timestamp\": {{timestamp_ms}},\n          \"message\": {\n            \"mid\": \"ig.{{event_id}}\",\n            \"text\": \"Halo kak, tokonya buka jam berapa? Ada americano?\"\n          }\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "if (pm.response.code < 300) { pm.environment.set('callback_id', pm.response.json().callback.id); pm.environment.set('instagram_callback_id', pm.response.json().callback.id); pm.environment.set('poll_count', '0'); }"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('event_id', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.variables.set('timestamp_seconds', String(Math.floor(Date.now() / 1000)));",
+                  "pm.variables.set('timestamp_ms', String(Date.now()));",
+                  "",
+                  "const cardiCrypto = require('crypto-js');",
+                  "const secret = pm.environment.get('simulation_secret');",
+                  "if (!secret) throw new Error('Import and select Cardi.local.postman_environment.json first.');",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "pm.request.headers.upsert({key:'X-Hub-Signature-256', value:'sha256=' + cardiCrypto.HmacSHA256(raw, secret).toString(cardiCrypto.enc.Hex)});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wait for Vertex reply · Instagram",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/callbacks/{{callback_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "const result = pm.response.json();",
+                  "const count = Number(pm.environment.get('poll_count') || '0') + 1;",
+                  "pm.environment.set('poll_count', String(count));",
+                  "if (result.status === 'REPLIED') {",
+                  "  pm.test('Vertex generated a reply', () => pm.expect(result.reply).to.be.a('string').and.not.empty);",
+                  "  pm.environment.set('last_bot_reply', result.reply);",
+                  "} else if (['PAUSED', 'SUPERSEDED'].includes(result.status)) {",
+                  "  pm.environment.set('last_callback_status', result.status);",
+                  "  console.log('Bot reply paused or superseded. Open Chat to review or return to bot mode.');",
+                  "} else if (result.status === 'FAILED' || !['PENDING', 'PROCESSING', 'REPLIED'].includes(result.status) || count >= 60 || pm.response.code >= 300) {",
+                  "  pm.test('Vertex reply available', () => { throw new Error(result.error || 'Reply timed out; inspect callback and Google credentials.'); });",
+                  "  pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 2000);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Shopee · buyer sends chat (local contract)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/webhooks/shopee",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event\": \"simulation.shopee.message\",\n  \"shop_id\": \"{{shopee_account_id}}\",\n  \"message\": {\n    \"id\": \"shop.{{event_id}}\",\n    \"buyer_id\": \"{{shopee_customer_id}}\",\n    \"timestamp\": {{timestamp_ms}},\n    \"text\": \"Kak, ongkir Jakarta berapa untuk kopi susu?\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "if (pm.response.code < 300) { pm.environment.set('callback_id', pm.response.json().callback.id); pm.environment.set('shopee_callback_id', pm.response.json().callback.id); pm.environment.set('poll_count', '0'); }"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('event_id', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.variables.set('timestamp_seconds', String(Math.floor(Date.now() / 1000)));",
+                  "pm.variables.set('timestamp_ms', String(Date.now()));",
+                  "",
+                  "const cardiCrypto = require('crypto-js');",
+                  "const secret = pm.environment.get('simulation_secret');",
+                  "if (!secret) throw new Error('Import and select Cardi.local.postman_environment.json first.');",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "pm.request.headers.upsert({key:'X-Hub-Signature-256', value:'sha256=' + cardiCrypto.HmacSHA256(raw, secret).toString(cardiCrypto.enc.Hex)});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wait for Vertex reply · Shopee",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/callbacks/{{callback_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "const result = pm.response.json();",
+                  "const count = Number(pm.environment.get('poll_count') || '0') + 1;",
+                  "pm.environment.set('poll_count', String(count));",
+                  "if (result.status === 'REPLIED') {",
+                  "  pm.test('Vertex generated a reply', () => pm.expect(result.reply).to.be.a('string').and.not.empty);",
+                  "  pm.environment.set('last_bot_reply', result.reply);",
+                  "} else if (['PAUSED', 'SUPERSEDED'].includes(result.status)) {",
+                  "  pm.environment.set('last_callback_status', result.status);",
+                  "  console.log('Bot reply paused or superseded. Open Chat to review or return to bot mode.');",
+                  "} else if (result.status === 'FAILED' || !['PENDING', 'PROCESSING', 'REPLIED'].includes(result.status) || count >= 60 || pm.response.code >= 300) {",
+                  "  pm.test('Vertex reply available', () => { throw new Error(result.error || 'Reply timed out; inspect callback and Google credentials.'); });",
+                  "  pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 2000);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WhatsApp · replay same callback (deduplicated)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/webhooks/whatsapp",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"object\": \"whatsapp_business_account\",\n  \"entry\": [\n    {\n      \"id\": \"{{business_id}}\",\n      \"changes\": [\n        {\n          \"field\": \"messages\",\n          \"value\": {\n            \"messaging_product\": \"whatsapp\",\n            \"metadata\": {\n              \"display_phone_number\": \"{{business_phone}}\",\n              \"phone_number_id\": \"{{whatsapp_account_id}}\"\n            },\n            \"contacts\": [\n              {\n                \"profile\": {\n                  \"name\": \"{{customer_name}}\"\n                },\n                \"wa_id\": \"{{customer_phone}}\"\n              }\n            ],\n            \"messages\": [\n              {\n                \"from\": \"{{customer_phone}}\",\n                \"id\": \"wamid.{{event_id}}\",\n                \"timestamp\": \"{{timestamp_seconds}}\",\n                \"type\": \"text\",\n                \"text\": {\n                  \"body\": \"Halo, kopi susu harganya berapa? Bisa kirim ke Jakarta?\"\n                }\n              }\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "pm.test('Retry reused the existing callback', () => { pm.expect(pm.response.json().duplicate).to.eql(true); pm.expect(pm.response.json().callback.id).to.eql(pm.environment.get('whatsapp_callback_id')); });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const previous = pm.environment.get('last_whatsapp_raw'); if (!previous) throw new Error('Send the WhatsApp customer callback first.'); pm.request.body.update(previous);",
+                  "",
+                  "const cardiCrypto = require('crypto-js');",
+                  "const secret = pm.environment.get('simulation_secret');",
+                  "if (!secret) throw new Error('Import and select Cardi.local.postman_environment.json first.');",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "pm.request.headers.upsert({key:'X-Hub-Signature-256', value:'sha256=' + cardiCrypto.HmacSHA256(raw, secret).toString(cardiCrypto.enc.Hex)});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 · WhatsApp attendance and invite enrollment",
+      "item": [
+        {
+          "name": "Create simulated attendance group",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/groups",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"connectionId\": \"{{whatsapp_connection_id}}\",\n  \"name\": \"Tim Kopi Cardi · Simulasi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "const group = pm.response.json(); if (pm.response.code < 300) { pm.environment.set('group_id', group.id); pm.environment.set('group_external_id', group.externalId); pm.environment.set('invite_token', group.inviteToken); pm.environment.set('invite_url', group.inviteUrl); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Preview invite (or open invite_url in browser)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/invites/{{invite_token}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirm name, phone and consent (same as invite form)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/invites/{{invite_token}}/join",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{customer_name}}\",\n  \"phone\": \"{{customer_phone}}\",\n  \"consent\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Enrolled person sends attendance text",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/webhooks/whatsapp",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"object\": \"whatsapp_business_account\",\n  \"entry\": [\n    {\n      \"id\": \"{{business_id}}\",\n      \"changes\": [\n        {\n          \"field\": \"messages\",\n          \"value\": {\n            \"messaging_product\": \"whatsapp\",\n            \"metadata\": {\n              \"display_phone_number\": \"{{business_phone}}\",\n              \"phone_number_id\": \"{{whatsapp_account_id}}\"\n            },\n            \"contacts\": [\n              {\n                \"profile\": {\n                  \"name\": \"{{customer_name}}\"\n                },\n                \"wa_id\": \"{{customer_phone}}\"\n              }\n            ],\n            \"messages\": [\n              {\n                \"from\": \"{{customer_phone}}\",\n                \"id\": \"wamid.{{event_id}}\",\n                \"timestamp\": \"{{timestamp_seconds}}\",\n                \"type\": \"text\",\n                \"text\": {\n                  \"body\": \"Saya sudah tiba dan mulai kerja sekarang, izin absen masuk.\"\n                },\n                \"group_id\": \"{{group_external_id}}\"\n              }\n            ]\n          }\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "if (pm.response.code < 300) { pm.environment.set('callback_id', pm.response.json().callback.id); pm.environment.set('attendance_callback_id', pm.response.json().callback.id); pm.environment.set('poll_count', '0'); }"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('event_id', pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.variables.set('timestamp_seconds', String(Math.floor(Date.now() / 1000)));",
+                  "pm.variables.set('timestamp_ms', String(Date.now()));",
+                  "",
+                  "const cardiCrypto = require('crypto-js');",
+                  "const secret = pm.environment.get('simulation_secret');",
+                  "if (!secret) throw new Error('Import and select Cardi.local.postman_environment.json first.');",
+                  "const raw = pm.variables.replaceIn(pm.request.body.raw);",
+                  "pm.request.body.update(raw);",
+                  "pm.request.headers.upsert({key:'X-Hub-Signature-256', value:'sha256=' + cardiCrypto.HmacSHA256(raw, secret).toString(cardiCrypto.enc.Hex)});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wait for Vertex reply · Attendance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/callbacks/{{callback_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+                  "const result = pm.response.json();",
+                  "const count = Number(pm.environment.get('poll_count') || '0') + 1;",
+                  "pm.environment.set('poll_count', String(count));",
+                  "if (result.status === 'REPLIED') {",
+                  "  pm.test('Vertex generated a reply', () => pm.expect(result.reply).to.be.a('string').and.not.empty);",
+                  "  pm.environment.set('last_bot_reply', result.reply);",
+                  "} else if (['PAUSED', 'SUPERSEDED'].includes(result.status)) {",
+                  "  pm.environment.set('last_callback_status', result.status);",
+                  "  console.log('Bot reply paused or superseded. Open Chat to review or return to bot mode.');",
+                  "} else if (result.status === 'FAILED' || !['PENDING', 'PROCESSING', 'REPLIED'].includes(result.status) || count >= 60 || pm.response.code >= 300) {",
+                  "  pm.test('Vertex reply available', () => { throw new Error(result.error || 'Reply timed out; inspect callback and Google credentials.'); });",
+                  "  pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 2000);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Today attendance (simulated records require review)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/attendance/groups/{{group_id}}/today"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 · Inspect inbox and callback log",
+      "item": [
+        {
+          "name": "Inbox · customers and Vertex replies",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/inbox"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Callback log · payload, status, reply, errors",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/callbacks"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Latest callback",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "ngrok-skip-browser-warning",
+                "value": "true"
+              }
+            ],
+            "url": "{{base_url}}/simulation/callbacks/{{callback_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

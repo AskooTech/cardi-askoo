@@ -1,0 +1,10 @@
+{
+  "event": "simulation.shopee.message",
+  "shop_id": "{{shopee_account_id}}",
+  "message": {
+    "id": "shop.{{event_id}}",
+    "buyer_id": "{{shopee_customer_id}}",
+    "timestamp": "{{timestamp_ms}}",
+    "text": "Kak, ongkir Jakarta berapa untuk kopi susu?"
+  }
+}

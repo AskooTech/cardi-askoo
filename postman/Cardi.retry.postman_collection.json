@@ -1,0 +1,111 @@
+{
+  "info": {
+    "name": "Cardi · Retry a failed Vertex reply",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Optional: run after fixing Google credentials or configuration. Uses callback_id from the selected local environment. Only FAILED callbacks may be retried."
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const token = pm.environment.get('session_token');",
+          "if (token && !['/auth/register', '/auth/login'].some(path => pm.request.url.toString().endsWith(path))) pm.request.headers.upsert({key:'Cookie', value:'cardi_session=' + token});"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Retry failed callback",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{origin}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{base_url}}/simulation/callbacks/{{callback_id}}/retry",
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+              "pm.environment.set('poll_count','0');"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Wait for Vertex reply · Retry",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Origin",
+            "value": "{{origin}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "ngrok-skip-browser-warning",
+            "value": "true"
+          }
+        ],
+        "url": "{{base_url}}/simulation/callbacks/{{callback_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Request succeeded\", () => pm.expect(pm.response.code).to.be.within(200, 299)); if (pm.response.code >= 300) pm.execution.setNextRequest(null);",
+              "const result = pm.response.json();",
+              "const count = Number(pm.environment.get('poll_count') || '0') + 1;",
+              "pm.environment.set('poll_count', String(count));",
+              "if (result.status === 'REPLIED') {",
+              "  pm.test('Vertex generated a reply', () => pm.expect(result.reply).to.be.a('string').and.not.empty);",
+              "  pm.environment.set('last_bot_reply', result.reply);",
+              "} else if (['PAUSED', 'SUPERSEDED'].includes(result.status)) {",
+              "  pm.environment.set('last_callback_status', result.status);",
+              "  console.log('Bot reply paused or superseded. Open Chat to review or return to bot mode.');",
+              "} else if (result.status === 'FAILED' || !['PENDING', 'PROCESSING', 'REPLIED'].includes(result.status) || count >= 60 || pm.response.code >= 300) {",
+              "  pm.test('Vertex reply available', () => { throw new Error(result.error || 'Reply timed out; inspect callback and Google credentials.'); });",
+              "  pm.execution.setNextRequest(null);",
+              "} else {",
+              "  pm.execution.setNextRequest(pm.info.requestId);",
+              "  setTimeout(() => {}, 2000);",
+              "}"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

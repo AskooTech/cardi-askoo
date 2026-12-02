@@ -1,0 +1,215 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Vendor {
+  id          String       @id @default(uuid())
+  name        String
+  users       User[]
+  connections Connection[]
+}
+
+model User {
+  id           String    @id @default(uuid())
+  username     String    @unique
+  passwordHash String
+  vendorId     String
+  vendor       Vendor    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  sessions     Session[]
+}
+
+model Session {
+  tokenHash String   @id
+  expiresAt DateTime
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+enum Channel {
+  WHATSAPP
+  INSTAGRAM
+  SHOPEE
+}
+
+model Connection {
+  id          String          @id @default(uuid())
+  vendorId    String
+  vendor      Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  channel     Channel
+  externalId  String
+  messages    Message[]
+  accessToken Bytes?
+  groups      WhatsAppGroup[]
+  callbacks   WhatsAppCallback[]
+  isSimulation Boolean @default(false)
+  simulationProfile Json?
+  conversations Conversation[]
+
+  @@unique([channel, externalId])
+  @@index([vendorId])
+}
+
+model Message {
+  id              String           @id @default(uuid())
+  connectionId    String
+  connection      Connection       @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  externalId      String
+  conversationId  String
+  senderId        String
+  body            String?
+  sentAt          DateTime
+  attendanceEvent AttendanceEvent?
+  direction       String @default("INBOUND")
+  simulationCallback SimulationCallback?
+  threadId String?
+  thread Conversation? @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  authorType String @default("CUSTOMER")
+  authorName String?
+
+  @@index([threadId, sentAt, id])
+
+  @@unique([connectionId, externalId])
+  @@index([connectionId, conversationId, sentAt])
+}
+
+model WhatsAppCallback {
+  id              String     @id @default(uuid())
+  connectionId    String
+  connection      Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  externalId      String
+  phoneNumber     String?
+  recipientNumber String?
+  businessId      String?
+  callback        Json
+  createdAt       DateTime   @default(now())
+
+  @@unique([connectionId, externalId])
+  @@index([connectionId, createdAt])
+  @@index([businessId, createdAt])
+}
+
+model WhatsAppGroup {
+  id                String             @id @default(uuid())
+  connectionId      String
+  connection        Connection         @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  requestId         String
+  externalId        String?
+  name              String
+  inviteUrl         String?
+  failed            Boolean            @default(false)
+  attendanceEnabled Boolean            @default(false)
+  createdInCardi    Boolean            @default(false)
+  members           AttendanceMember[]
+  events            AttendanceEvent[]
+  simulationInviteHash String? @unique
+  simulationInviteExpiresAt DateTime?
+
+  @@unique([connectionId, requestId])
+  @@unique([connectionId, externalId])
+}
+
+model AttendanceMember {
+  id             String        @id @default(uuid())
+  groupId        String
+  group          WhatsAppGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  name           String
+  phone          String
+  whatsappUserId String?
+  referencePhoto Bytes?
+  enrolledAt     DateTime      @default(now())
+
+  @@unique([groupId, phone])
+  @@unique([groupId, whatsappUserId])
+}
+
+enum AttendanceIntent {
+  CLOCK_IN
+  CLOCK_OUT
+  INVOICE
+  OTHER
+}
+
+enum AttendanceStatus {
+  PENDING
+  IGNORED
+  VERIFIED
+  REVIEW
+}
+
+model AttendanceEvent {
+  id          String            @id @default(uuid())
+  groupId     String
+  group       WhatsAppGroup     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  messageId   String            @unique
+  message     Message           @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  memberId    String?
+  mediaId     String?
+  intent      AttendanceIntent?
+  status      AttendanceStatus  @default(PENDING)
+  reason      String?
+  attempts    Int               @default(0)
+  availableAt DateTime          @default(now())
+
+  @@index([status, availableAt])
+  @@index([groupId, status])
+}
+
+model SimulationCallback {
+  id          String   @id @default(uuid())
+  messageId   String   @unique
+  message     Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  payload     Json
+  status      String   @default("PENDING")
+  attempts    Int      @default(0)
+  availableAt DateTime @default(now())
+  reply       String?
+  error       String?
+  createdAt   DateTime @default(now())
+
+  @@index([status, availableAt])
+}
+
+enum ChatStatus {
+  BOT
+  HUMAN
+  COMPLETED
+}
+
+enum PipelineStage {
+  NEW_LEAD
+  CONTACTED
+  NEEDS_IDENTIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+model Conversation {
+  id String @id @default(uuid())
+  connectionId String
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  externalId String
+  isGroup Boolean @default(false)
+  chatStatus ChatStatus @default(BOT)
+  pipelineStage PipelineStage @default(NEW_LEAD)
+  pipelineReason String?
+  pipelineUpdatedAt DateTime?
+  handoffReason String?
+  revision Int @default(0)
+  lastMessageId String?
+  lastMessagePreview String?
+  lastMessageAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  messages Message[]
+
+  @@unique([connectionId, externalId])
+  @@index([connectionId, chatStatus, lastMessageAt])
+}

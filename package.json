@@ -1,0 +1,22 @@
+{
+  "name": "cardi",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others --names web,api \"npm run dev -w @cardi/frontend\" \"npm run dev -w @cardi/backend\"",
+    "dev:ngrok": "bash scripts/dev-ngrok.sh",
+    "build": "npm run build --workspaces",
+    "simulation:setup": "node scripts/setup-simulation.mjs && node scripts/generate-postman.mjs",
+    "dev:simulation": "bash scripts/dev-simulation.sh",
+    "simulation:check": "npm run build -w @cardi/backend && node scripts/check-simulation.cjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

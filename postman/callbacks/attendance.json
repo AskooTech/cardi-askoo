@@ -1,0 +1,40 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "{{business_id}}",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "{{business_phone}}",
+              "phone_number_id": "{{whatsapp_account_id}}"
+            },
+            "contacts": [
+              {
+                "profile": {
+                  "name": "{{customer_name}}"
+                },
+                "wa_id": "{{customer_phone}}"
+              }
+            ],
+            "messages": [
+              {
+                "from": "{{customer_phone}}",
+                "id": "wamid.{{event_id}}",
+                "timestamp": "{{timestamp_seconds}}",
+                "type": "text",
+                "text": {
+                  "body": "Saya sudah tiba dan mulai kerja sekarang, izin absen masuk."
+                },
+                "group_id": "{{group_external_id}}"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

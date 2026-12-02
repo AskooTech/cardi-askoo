@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+.env*
+!.env.example
+*.tsbuildinfo
+
+.local/
+
+# Local Postman credentials and captured customer requests.
+postman/*.local.*
+postman/Cardi.local.postman_environment.json
