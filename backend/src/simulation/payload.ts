@@ -24,6 +24,19 @@ export function channel(value: string): Channel {
 // Meta-shaped text fixtures; Shopee uses an explicitly local envelope, not a production API contract.
 export function parseCallback(provider: Channel, input: unknown) {
   const payload = record(input);
+  let contactName = typeof payload.simulation_contact_name === 'string' ? payload.simulation_contact_name.slice(0, 100) : undefined;
+  let attachmentData: string | undefined, attachmentMimeType: string | undefined;
+  if (payload.simulation_image !== undefined) {
+    const image = record(payload.simulation_image);
+    attachmentData = text(image.data, 'image data', 2_800_000);
+    attachmentMimeType = text(image.mimeType, 'image type', 32);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(attachmentData)) throw new BadRequestException('Invalid image encoding.');
+    const bytes = Buffer.from(attachmentData, 'base64');
+    const valid = attachmentMimeType === 'image/jpeg' ? bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
+      : attachmentMimeType === 'image/png' ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      : attachmentMimeType === 'image/webp' && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+    if (!valid || bytes.length > 2 * 1024 * 1024) throw new BadRequestException('Invalid image or image exceeds 2 MB.');
+  }
   let accountId: string, sender: string, recipient: string, externalId: string, body: string;
   let milliseconds: number, businessId: string | undefined, groupId: string | undefined;
   if (provider === 'WHATSAPP') {
@@ -36,6 +49,10 @@ export function parseCallback(provider: Channel, input: unknown) {
     recipient = text(meta.display_phone_number, 'business phone');
     businessId = text(entry.id, 'business ID');
     sender = text(message.from, 'sender');
+    if (Array.isArray(value.contacts)) {
+      const contact = value.contacts.find((c) => c && c.wa_id === sender);
+      if (typeof contact?.profile?.name === 'string') contactName = contact.profile.name.slice(0, 100);
+    }
     if (!/^[1-9]\d{6,14}$/.test(sender)) throw new BadRequestException('Invalid sender phone.');
     externalId = text(message.id, 'message ID', 200);
     body = text(record(message.text).body, 'message text', 4096);
@@ -67,5 +84,5 @@ export function parseCallback(provider: Channel, input: unknown) {
     throw new BadRequestException('Timestamp must be within 24 hours.');
   }
   if (externalId.startsWith('bot:')) throw new BadRequestException('Reserved message ID.');
-  return { accountId, sender, recipient, externalId, body, businessId, groupId, sentAt: new Date(milliseconds) };
+  return { accountId, contactName, sender, recipient, externalId, body, businessId, groupId, attachmentData, attachmentMimeType, sentAt: new Date(milliseconds) };
 }

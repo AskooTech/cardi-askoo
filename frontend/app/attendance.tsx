@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Icon } from './brand';
+import { subscribeWorkspace } from './realtime';
 
 type MetaLoginResponse = { authResponse?: { code?: string }; status?: string };
 declare global {
@@ -21,7 +22,7 @@ type Group = {
   attendanceEnabled: boolean;
   failed: boolean;
 };
-type Connection = { id: string; externalId: string };
+type Connection = { id: string; externalId: string; isSimulation?: boolean };
 type Member = { id: string; name: string; phone: string; clockIn: string | null; clockOut: string | null };
 type Report = {
   date: string;
@@ -31,6 +32,7 @@ type Report = {
 };
 
 const reason: Record<string, string> = {
+  SIMULATION_NO_FACE_VERIFICATION: 'Simulasi tercatat; verifikasi wajah tidak dijalankan.',
   MEMBER_NOT_LINKED: 'Pengirim belum terhubung ke member.',
   PHOTO_REQUIRED: 'Foto clock-in belum dikirim.',
   PHOTO_UNUSABLE: 'Foto belum bisa diverifikasi.',
@@ -99,7 +101,8 @@ export function AttendanceDashboard({ tab, onOpenIntegrations }: { tab: 'Absensi
     refresh(controller.signal).catch((failure: Error) => {
       if (!controller.signal.aborted) setError(failure.message);
     });
-    return () => controller.abort();
+    const unsubscribe = subscribeWorkspace(() => { void refresh(controller.signal).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); }); });
+    return () => { controller.abort(); unsubscribe(); };
   }, [refresh]);
 
   useEffect(() => {
@@ -162,7 +165,8 @@ export function AttendanceDashboard({ tab, onOpenIntegrations }: { tab: 'Absensi
     loadReport(activeId, controller.signal).catch((failure: Error) => {
       if (!controller.signal.aborted) setError(failure.message);
     });
-    return () => controller.abort();
+    const unsubscribe = subscribeWorkspace(() => { void loadReport(activeId, controller.signal).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message); }); });
+    return () => { controller.abort(); unsubscribe(); };
   }, [tab, activeId, loadReport]);
 
   async function execute(action: () => Promise<unknown>) {
@@ -182,7 +186,8 @@ export function AttendanceDashboard({ tab, onOpenIntegrations }: { tab: 'Absensi
     const form = event.currentTarget;
     const data = new FormData(form);
     await execute(async () => {
-      await api(path, {
+      const target = path === 'attendance/groups' && connections.find((connection) => connection.id === data.get('connectionId'))?.isSimulation ? 'simulation/groups' : path;
+      await api(target, {
         method: 'POST',
         headers: multipart ? undefined : { 'Content-Type': 'application/json' },
         body: multipart ? data : JSON.stringify({
@@ -231,6 +236,7 @@ export function AttendanceDashboard({ tab, onOpenIntegrations }: { tab: 'Absensi
   }
 
   const fieldClass = 'mt-2 block min-h-11 w-full rounded-md border border-cardi-line bg-cardi-panel px-3.5 text-sm text-cardi-ink outline-none transition placeholder:text-cardi-muted/60 focus:border-cardi-leaf focus:ring-4 focus:ring-cardi-mint/70';
+  const selectClass = fieldClass + ' select-field cursor-pointer';
   const labelClass = 'block text-sm font-medium text-cardi-ink';
   const buttonClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-cardi-primary px-4 text-sm font-semibold text-cardi-on-primary transition hover:bg-cardi-primary/90 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-cardi-mint disabled:cursor-wait disabled:opacity-60';
   const secondaryButtonClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-cardi-line bg-cardi-panel px-3.5 text-sm font-semibold text-cardi-ink transition hover:border-cardi-leaf/30 hover:bg-cardi-canvas focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-cardi-mint disabled:cursor-wait disabled:opacity-60';
@@ -310,7 +316,7 @@ export function AttendanceDashboard({ tab, onOpenIntegrations }: { tab: 'Absensi
               <Icon name="plus" className="h-4 w-4 text-cardi-muted transition group-open:rotate-45" />
             </summary>
             <form className="mt-5 space-y-4 border-t border-cardi-line pt-5" onSubmit={(event) => submit(event, 'attendance/groups')}>
-              <label className={labelClass}>Akun WhatsApp<select className={fieldClass} name="connectionId">{connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.externalId}</option>)}</select></label>
+              <label className={labelClass}>Akun WhatsApp<select className={selectClass} name="connectionId">{connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.externalId}{connection.isSimulation ? ' · Demo' : ''}</option>)}</select></label>
               <label className={labelClass}>Nama grup<input className={fieldClass} name="name" maxLength={64} placeholder="Contoh: Tim operasional" required /></label>
               <label className="flex min-h-11 items-center gap-3 rounded-md bg-cardi-canvas px-3.5 text-sm font-medium text-cardi-ink"><input className="h-4 w-4 accent-cardi-leaf" name="attendanceEnabled" type="checkbox" /> Gunakan grup untuk absensi</label>
               <button className={buttonClass} disabled={busy}>Buat grup</button>
@@ -336,7 +342,7 @@ export function AttendanceDashboard({ tab, onOpenIntegrations }: { tab: 'Absensi
         <button className={`${buttonClass} mt-5`} onClick={onOpenIntegrations}>Buka integrasi <Icon name="arrow" className="h-4 w-4" /></button>
       </div> : <div className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <label className={`${labelClass} min-w-[220px] max-w-sm flex-1`}>Grup absensi<select className={fieldClass} value={activeId} disabled={busy} onChange={(event) => setGroupId(event.target.value)}>
+          <label className={`${labelClass} min-w-[220px] max-w-sm flex-1`}>Grup absensi<select className={selectClass} value={activeId} disabled={busy} onChange={(event) => setGroupId(event.target.value)}>
             {activeGroups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
           </select></label>
           <details className="group relative">

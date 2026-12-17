@@ -27,7 +27,7 @@ export class AttendanceController {
   async connections(@Req() request: VendorRequest) {
     return this.db.connection.findMany({
       where: { vendorId: request.vendorId, channel: 'WHATSAPP' },
-      select: { id: true, externalId: true },
+      select: { id: true, externalId: true, isSimulation: true },
     });
   }
 
@@ -72,7 +72,7 @@ export class AttendanceController {
         where: { channel_externalId: { channel: 'WHATSAPP', externalId: phoneId }, vendorId: request.vendorId },
         create: { channel: 'WHATSAPP', externalId: phoneId, vendorId: request.vendorId, accessToken: token },
         update: { accessToken: token },
-        select: { id: true, externalId: true },
+        select: { id: true, externalId: true, isSimulation: true },
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {

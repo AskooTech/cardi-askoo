@@ -1,6 +1,6 @@
 import type { ReactNode, SVGProps } from 'react';
 
-type IconName = 'pipeline' | 'attendance' | 'chat' | 'integrations' | 'refresh' | 'logout' | 'arrow' | 'check' | 'clock' | 'users' | 'plus' | 'trash' | 'alert' | 'whatsapp' | 'instagram' | 'shopee';
+type IconName = 'pipeline' | 'attendance' | 'chat' | 'integrations' | 'refresh' | 'logout' | 'arrow' | 'check' | 'clock' | 'users' | 'plus' | 'trash' | 'alert' | 'whatsapp' | 'instagram' | 'shopee' | 'menu';
 
 export function CardiMark({ className = 'h-10 w-10' }: { className?: string }) {
   return (
@@ -31,6 +31,7 @@ export function Icon({ name, className = 'h-5 w-5', ...props }: SVGProps<SVGSVGE
     whatsapp: <><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20l1.3-4.6A8.5 8.5 0 1 1 20.5 11.5Z" /><path d="M8.2 8.2c.3-.6.6-.6 1-.6h.4c.2 0 .4.1.5.4l.8 1.8c.1.2.1.4-.1.6l-.6.7c-.2.2-.2.4 0 .6a7 7 0 0 0 2.8 2.4c.3.1.5.1.6-.1l.8-1c.2-.2.4-.3.7-.2l1.7.8c.3.1.4.3.4.5 0 .5-.3 1.4-.8 1.8-.5.4-1.1.7-2 .6-1-.1-2.4-.6-4-2-1.3-1.1-2.2-2.5-2.5-3.5-.3-.9 0-1.8.3-2.3Z" /></>,
     instagram: <><rect x="3.5" y="3.5" width="17" height="17" rx="5" /><circle cx="12" cy="12" r="4" /><path d="M17.5 6.8h.01" /></>,
     shopee: <><path d="M5 8h14l-1 12H6L5 8ZM8 8a4 4 0 0 1 8 0" /><path d="M9 12h6M9 15h6" /></>,
+    menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
   };
 
   return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>{paths[name]}</svg>;

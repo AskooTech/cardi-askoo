@@ -6,7 +6,7 @@ const { parseEnv } = require('node:util');
 const { randomBytes, createHmac } = require('node:crypto');
 const { once } = require('node:events');
 const config = parseEnv(readFileSync('backend/.env','utf8'));
-Object.assign(process.env, config);
+Object.assign(process.env, { ...config, ...process.env });
 const { PrismaClient } = require('@prisma/client');
 const db = new PrismaClient();
 const port = process.env.SIMULATION_CHECK_PORT || '3301';
@@ -25,7 +25,7 @@ async function call(path, body, cookie='', headers={}) {
 }
 async function vendor() {
   const username='sim_check_'+randomBytes(5).toString('hex');names.push(username);
-  const result=await call('/auth/register',{username,password:randomBytes(16).toString('hex'),vendorName:'Simulation check vendor'});
+  const result=await call('/auth/register',{username,password:randomBytes(16).toString('hex'),description: 'Toko demo', address: 'Jakarta', email: 'test@example.test', vendorName:'Simulation check vendor'});
   assert.equal(result.status,201,JSON.stringify(result.data));return result.cookie;
 }
 function signed(body) { const raw=JSON.stringify(body);return { raw, headers:{'X-Hub-Signature-256':'sha256='+createHmac('sha256',config.CARDI_SIMULATION_SECRET).update(raw).digest('hex')} }; }

@@ -10,6 +10,7 @@ type WhatsAppMessage = {
   id?: string;
   timestamp?: string;
   from?: string;
+  contactName?: string;
   from_user_id?: string;
   group_id?: string;
   type?: string;
@@ -28,6 +29,7 @@ type Payload = {
   object?: string;
   entry?: Array<{ id?: string; changes?: Array<{ field?: string; value?: {
     metadata?: { phone_number_id?: string; display_phone_number?: string };
+    contacts?: Array<{ wa_id?: string; profile?: { name?: string } }>;
     messages?: WhatsAppMessage[];
     groups?: GroupUpdate[];
   } }> }>;
@@ -70,7 +72,10 @@ export class WhatsAppWebhookController {
           where: { channel_externalId: { channel: 'WHATSAPP', externalId: phoneId }, isSimulation: false },
           select: { id: true },
         });
-        if (!connection) continue;
+        if (!connection) {
+          this.logger.warn(`Ignoring ${change.field ?? 'unknown'} callback: no live WhatsApp connection for phone_number_id ${phoneId}`);
+          continue;
+        }
         if (change.field === 'group_lifecycle_update') {
           for (const group of change.value?.groups ?? []) await this.updateGroup(connection.id, group);
         }
@@ -87,9 +92,12 @@ export class WhatsAppWebhookController {
               callback: payload as Prisma.InputJsonValue,
             }));
           if (callbackRows.length) {
-            await this.db.whatsAppCallback.createMany({ data: callbackRows, skipDuplicates: true });
+            const result = await this.db.whatsAppCallback.createMany({ data: callbackRows, skipDuplicates: true });
+            this.logger.log(`Stored ${result.count}/${callbackRows.length} WhatsApp callback row(s); duplicates are skipped`);
+          } else if (messages.length) {
+            this.logger.warn(`Received ${messages.length} WhatsApp message(s) without message IDs; no callback rows stored`);
           }
-          for (const message of messages) await this.saveMessage(connection.id, message);
+          for (const message of messages) await this.saveMessage(connection.id, { ...message, contactName: change.value?.contacts?.find((contact) => contact.wa_id === message.from)?.profile?.name?.slice(0, 100) });
         }
       }
     }
@@ -138,13 +146,14 @@ export class WhatsAppWebhookController {
       const stored = await db.message.create({
         data: {
           connectionId, externalId: message.id!, senderId,
-          conversationId: message.group_id ?? senderId, body: body?.slice(0, 4096), sentAt,
+          conversationId: message.group_id ?? senderId, body: body?.slice(0, 4096), sentAt, mediaId: message.type === 'image' ? message.image?.id : undefined,
           attendanceEvent: isAttendance ? { create: {
             groupId: group.id, memberId: member?.id, mediaId: message.type === 'image' ? message.image?.id : undefined,
           } } : undefined,
         },
       });
-      await recordIncoming(db, stored, false, !!message.group_id);
+      const thread = await recordIncoming(db, stored, false, !!message.group_id);
+      if (message.contactName) await db.conversation.update({ where: { id: thread.id }, data: { contactName: message.contactName } });
     }).catch((error: unknown) => {
       // Concurrent retries can race on the composite key when nested writes prevent a native upsert.
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;

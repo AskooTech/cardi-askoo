@@ -1,5 +1,6 @@
 'use client';
 
+import { subscribeWorkspace } from './realtime';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './brand';
 
@@ -7,18 +8,18 @@ type ChatStatus = 'BOT' | 'HUMAN' | 'COMPLETED';
 type Stage = 'NEW_LEAD' | 'CONTACTED' | 'NEEDS_IDENTIFIED' | 'PROPOSAL' | 'NEGOTIATION' | 'WON' | 'LOST';
 type Channel = 'WHATSAPP' | 'INSTAGRAM' | 'SHOPEE';
 type Conversation = {
-  id: string; externalId: string; chatStatus: ChatStatus; pipelineStage: Stage; revision: number;
+  id: string; externalId: string; contactName?: string; pipelineManual?: boolean; chatStatus: ChatStatus; pipelineStage: Stage; revision: number;
   pipelineReason: string | null; pipelineUpdatedAt: string | null; handoffReason: string | null;
   lastMessagePreview: string | null; lastMessageAt: string; isGroup: boolean;
   connection: { channel: Channel; isSimulation: boolean };
 };
-type Message = { id: string; body: string | null; sentAt: string; direction: string; authorType: string; authorName: string | null; senderId: string };
+type Message = { id: string; body: string | null; sentAt: string; direction: string; authorType: string; authorName: string | null; senderId: string; attachmentData?: string; attachmentMimeType?: string };
 type Detail = Conversation & { messages: Message[]; hasMore: boolean; canReply: boolean };
 type Listing = { items: Conversation[]; total: number; summary: Partial<Record<ChatStatus, number>>; stages: Partial<Record<Stage, number>> };
 
 const statuses = {
-  BOT: { label: 'Ditangani bot', icon: 'chat', tone: 'bg-cardi-mint text-cardi-leaf', description: 'Bot aktif membantu pelanggan' },
-  HUMAN: { label: 'Perlu bantuan admin', icon: 'users', tone: 'bg-amber-400/10 text-amber-300', description: 'Bot dijeda, menunggu admin' },
+  BOT: { label: 'Otomatis', icon: 'chat', tone: 'bg-cardi-mint text-cardi-leaf', description: 'Bot aktif membantu pelanggan' },
+  HUMAN: { label: 'Perlu dilayani', icon: 'users', tone: 'bg-amber-400/10 text-amber-300', description: 'Bot dijeda, menunggu admin' },
   COMPLETED: { label: 'Selesai', icon: 'check', tone: 'bg-sky-400/10 text-sky-300', description: 'Percakapan telah ditutup' },
 } as const;
 const stages: Record<Stage, string> = { NEW_LEAD: 'Lead baru', CONTACTED: 'Terhubung', NEEDS_IDENTIFIED: 'Kebutuhan jelas', PROPOSAL: 'Penawaran', NEGOTIATION: 'Negosiasi', WON: 'Berhasil', LOST: 'Tidak lanjut' };
@@ -27,6 +28,7 @@ const channelIcons = { WHATSAPP: 'whatsapp', INSTAGRAM: 'instagram', SHOPEE: 'sh
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
 const button = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-cardi-line bg-cardi-panel px-3 text-xs font-medium transition hover:bg-cardi-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cardi-leaf disabled:opacity-50';
 const field = 'min-h-11 rounded-md border border-cardi-line bg-cardi-panel px-3 text-sm text-cardi-ink focus:outline-none focus:ring-2 focus:ring-cardi-leaf';
+const selectField = field + ' select-field cursor-pointer';
 
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api/inbox/conversations${path}`, { cache: 'no-store', ...options });
@@ -67,10 +69,10 @@ export function Inbox({ view = 'chat' }: { view?: 'chat' | 'pipeline' }) {
   }, [search]);
   useEffect(() => {
     const controller = new AbortController();
-    let fetching = false;
+    let fetching = false, pending = false;
     const load = async (quiet = false) => {
-      if (fetching) return;
-      fetching = true;
+      if (fetching) { pending = true; return; }
+      fetching = true; pending = false;
       if (!quiet) setLoading(true);
       try {
         const params = new URLSearchParams({ view, status, channel, stage, search: querySearch, skip: String(page * 50) });
@@ -80,12 +82,13 @@ export function Inbox({ view = 'chat' }: { view?: 'chat' | 'pipeline' }) {
         if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Percakapan gagal dimuat.');
       } finally {
         fetching = false;
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) { setLoading(false); if (pending) void load(true); }
       }
     };
     void load();
-    const timer = setInterval(() => { if (!document.hidden) void load(true); }, 10000);
-    return () => { controller.abort(); clearInterval(timer); };
+    const unsubscribe = subscribeWorkspace(() => void load(true));
+    const timer = setInterval(() => { if (!document.hidden) void load(true); }, 30000);
+    return () => { controller.abort(); unsubscribe(); clearInterval(timer); };
   }, [view, status, channel, stage, querySearch, page, refresh]);
 
   const total = Object.values(listing?.summary ?? {}).reduce((sum, count) => sum + count, 0);
@@ -98,9 +101,9 @@ export function Inbox({ view = 'chat' }: { view?: 'chat' | 'pipeline' }) {
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-sm font-semibold">{board ? 'Pipeline pelanggan' : 'Percakapan pelanggan'}</h2><p className="mt-1 text-xs text-cardi-muted">{board ? 'Tahap diperbarui AI dari percakapan · Grup absensi ada di Chat' : 'Pantau bot, bantu pelanggan, dan selesaikan percakapan'}</p></div><button className={`${button} w-11 px-0`} aria-label="Muat ulang percakapan" title="Muat ulang" disabled={loading} onClick={() => setRefresh((value) => value + 1)}><Icon name="refresh" className={`h-4 w-4 ${loading ? 'motion-safe:animate-spin' : ''}`} /></button></div>
     <div className="flex flex-wrap gap-2">
       <input className={`${field} min-w-0 flex-1 basis-52`} aria-label="Cari pelanggan atau pesan terakhir" placeholder="Cari pelanggan atau pesan…" value={search} onChange={(event) => setSearch(event.target.value)} />
-      <select className={field} aria-label="Filter status chat" value={status} onChange={(event) => { setStatus(event.target.value); setPage(0); }}><option value="">Semua status chat</option>{Object.entries(statuses).map(([value, config]) => <option key={value} value={value}>{config.label}</option>)}</select>
-      <select className={field} aria-label="Filter kanal" value={channel} onChange={(event) => { setChannel(event.target.value); setPage(0); }}><option value="">Semua kanal</option>{Object.entries(channels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-      <select className={field} aria-label="Filter tahap pipeline" value={stage} onChange={(event) => { setStage(event.target.value); setPage(0); }}><option value="">Semua tahap</option>{Object.entries(stages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+      <select className={selectField} aria-label="Filter status chat" value={status} onChange={(event) => { setStatus(event.target.value); setPage(0); }}><option value="">Semua status chat</option>{Object.entries(statuses).map(([value, config]) => <option key={value} value={value}>{config.label}</option>)}</select>
+      <select className={selectField} aria-label="Filter kanal" value={channel} onChange={(event) => { setChannel(event.target.value); setPage(0); }}><option value="">Semua kanal</option>{Object.entries(channels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+      <select className={selectField} aria-label="Filter tahap pipeline" value={stage} onChange={(event) => { setStage(event.target.value); setPage(0); }}><option value="">Semua tahap</option>{Object.entries(stages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
     </div>
     {error && <p role="alert" className="rounded-md border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-300">{error} {listing && 'Data yang ditampilkan mungkin belum terbaru.'}</p>}
     {loading && <p role="status" className="text-xs text-cardi-muted">Memuat percakapan…</p>}
@@ -115,12 +118,11 @@ export function Inbox({ view = 'chat' }: { view?: 'chat' | 'pipeline' }) {
       {!board && !loading && !error && listing?.total === 0 && <div className="rounded-lg border border-dashed border-cardi-line py-14 text-center"><Icon name="chat" className="mx-auto h-7 w-7 text-cardi-leaf" /><p className="mt-3 text-sm font-medium">Belum ada percakapan</p><p className="mt-1 text-xs text-cardi-muted">Pesan baru akan muncul di sini. Coba ubah filter Anda.</p></div>}
     </div>
     {listing && <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-cardi-muted"><p>{listing.total ? `${page * 50 + 1}–${Math.min(page * 50 + listing.items.length, listing.total)}` : '0'} dari {listing.total} percakapan{board && ' · Pilih tahap untuk fokus satu kolom'}</p><div className="flex gap-2"><button className={button} disabled={page === 0 || loading} onClick={() => setPage((value) => value - 1)}>Sebelumnya</button><button className={button} disabled={(page + 1) * 50 >= listing.total || loading} onClick={() => setPage((value) => value + 1)}>Berikutnya</button></div></div>}
-    {selected && <ConversationDialog key={selected} id={selected} onClose={() => setSelected(null)} onChange={() => setRefresh((value) => value + 1)} />}
+    {selected && <ConversationPanel key={selected} id={selected} onClose={() => setSelected(null)} onChange={() => setRefresh((value) => value + 1)} />}
   </div>;
 }
 
-function ConversationDialog({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export function ConversationPanel({ id, onClose, onChange }: { id: string; onClose: () => void; onChange: () => void }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -146,11 +148,11 @@ function ConversationDialog({ id, onClose, onChange }: { id: string; onClose: ()
     } catch (failure) { if (!signal?.aborted && version === requestVersion.current) setError(failure instanceof Error ? failure.message : 'Gagal memuat percakapan.'); }
   }, [id]);
   useEffect(() => {
-    dialog.current?.showModal();
     const controller = new AbortController();
     void reload(controller.signal);
-    const timer = setInterval(() => { if (!document.hidden) void reload(controller.signal); }, 5000);
-    return () => { controller.abort(); clearInterval(timer); requestVersion.current++; };
+    const unsubscribe = subscribeWorkspace(() => void reload(controller.signal));
+    const timer = setInterval(() => { if (!document.hidden) void reload(controller.signal); }, 30000);
+    return () => { controller.abort(); unsubscribe(); clearInterval(timer); requestVersion.current++; };
   }, [reload]);
   useEffect(() => {
     if (autoScroll.current) scrollArea.current?.scrollTo({ top: scrollArea.current.scrollHeight });
@@ -183,18 +185,18 @@ function ConversationDialog({ id, onClose, onChange }: { id: string; onClose: ()
     finally { setOlderBusy(false); }
   }
 
-  return <dialog ref={dialog} onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }} onClick={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }} aria-labelledby="conversation-title" className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-dvh w-full max-w-2xl border-l border-cardi-line bg-cardi-canvas p-0 text-cardi-ink shadow-2xl backdrop:bg-black/60">
+  return <section aria-label="Conversation" className="h-full min-h-[520px] min-w-0 bg-cardi-canvas text-cardi-ink">
     <div className="flex h-full flex-col">
-      <header className="flex shrink-0 items-start justify-between gap-3 border-b border-cardi-line p-4"><div className="min-w-0"><h2 id="conversation-title" className="break-all text-sm font-semibold">{detail?.externalId ?? 'Percakapan'}</h2>{detail && <p className="mt-1 text-xs text-cardi-muted">{channels[detail.connection.channel]}{detail.connection.isSimulation ? ' · Simulasi' : ''}{detail.isGroup && ' · Grup absensi'}</p>}</div><button className={button} disabled={busy} onClick={onClose}>Tutup</button></header>
+      <header className="flex shrink-0 items-start justify-between gap-3 border-b border-cardi-line p-4"><div className="min-w-0"><h2 id="conversation-title" className="break-all text-sm font-semibold">{detail?.contactName || detail?.externalId || 'Percakapan'}</h2>{detail && <p className="mt-1 text-xs text-cardi-muted">{detail.externalId} · {channels[detail.connection.channel]}{detail.connection.isSimulation ? ' · Simulasi' : ''}{detail.isGroup && ' · Grup absensi'}</p>}</div><button className={button} disabled={busy} onClick={onClose}>Tutup</button></header>
       {detail ? <>
         <div className="shrink-0 space-y-3 border-b border-cardi-line p-4"><div className="flex flex-wrap items-center gap-2"><StatusBadge status={detail.chatStatus} />{!detail.isGroup && <span className="rounded-md border border-cardi-line px-2 py-1 text-[11px]">Pipeline · {stages[detail.pipelineStage]}</span>}</div>
-          {!detail.isGroup && <p className="text-xs leading-5 text-cardi-muted">{detail.pipelineReason ? `AI: ${detail.pipelineReason}` : 'Menunggu klasifikasi AI dari pesan berikutnya.'}</p>}
+          {!detail.isGroup && <p className="text-xs leading-5 text-cardi-muted">{detail.pipelineReason ? `${detail.pipelineManual ? 'Manual' : 'AI'}: ${detail.pipelineReason}` : 'Menunggu klasifikasi AI dari pesan berikutnya.'}</p>}
           {detail.handoffReason && <p className="text-xs text-amber-300">{detail.handoffReason}</p>}
           <div className="flex flex-wrap gap-2">{detail.chatStatus !== 'HUMAN' && <button className={button} disabled={busy} onClick={() => void change('status', 'HUMAN')}><Icon name="users" className="h-4 w-4" />Ambil alih</button>}{detail.chatStatus !== 'BOT' && detail.canReply && <button className={button} disabled={busy} onClick={() => void change('status', 'BOT')}><Icon name="chat" className="h-4 w-4" />Kembalikan ke bot</button>}{detail.chatStatus !== 'COMPLETED' && <button className={button} disabled={busy} onClick={() => void change('status', 'COMPLETED')}><Icon name="check" className="h-4 w-4" />Selesaikan</button>}</div>
         </div>
         <div ref={scrollArea} onScroll={(event) => { const node = event.currentTarget; autoScroll.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; }} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" aria-label="Riwayat percakapan">
           {detail.hasMore && <button className={`${button} mx-auto flex`} disabled={olderBusy} onClick={() => void older()}>{olderBusy ? 'Memuat…' : 'Pesan sebelumnya'}</button>}
-          {detail.messages.map((message) => <div key={message.id} className={`flex ${message.direction === 'OUTBOUND' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[88%] rounded-xl px-3.5 py-3 ${message.direction === 'OUTBOUND' ? 'border border-cardi-leaf/15 bg-cardi-mint' : 'border border-cardi-line bg-cardi-panel'}`}><p className="mb-1 text-[10px] font-semibold text-cardi-muted">{message.authorType === 'ADMIN' ? `Admin · ${message.authorName ?? 'Tim'}` : message.authorType === 'BOT' ? 'Bot · Vertex AI' : message.senderId}</p><p className="whitespace-pre-wrap break-words text-sm leading-6">{message.body || 'Pesan tanpa teks'}</p><time className="mt-2 block text-[10px] text-cardi-muted" dateTime={message.sentAt}>{dateFormat.format(new Date(message.sentAt))} WIB</time></div></div>)}
+          {detail.messages.map((message) => <div key={message.id} className={`flex ${message.direction === 'OUTBOUND' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[88%] rounded-xl px-3.5 py-3 ${message.direction === 'OUTBOUND' ? 'border border-cardi-leaf/15 bg-cardi-mint' : 'border border-cardi-line bg-cardi-panel'}`}><p className="mb-1 text-[10px] font-semibold text-cardi-muted">{message.authorType === 'ADMIN' ? `Admin · ${message.authorName ?? 'Tim'}` : message.authorType === 'BOT' ? 'Bot · Vertex AI' : message.senderId}</p>{message.attachmentData && message.attachmentMimeType && <img alt="Lampiran pesan" className="mb-2 max-h-64 max-w-full rounded-lg object-contain" src={'data:' + message.attachmentMimeType + ';base64,' + message.attachmentData} />}<p className="whitespace-pre-wrap break-words text-sm leading-6">{message.body || 'Pesan tanpa teks'}</p><time className="mt-2 block text-[10px] text-cardi-muted" dateTime={message.sentAt}>{dateFormat.format(new Date(message.sentAt))} WIB</time></div></div>)}
         </div>
         <form className="shrink-0 space-y-2 border-t border-cardi-line bg-cardi-panel p-4" onSubmit={(event) => { event.preventDefault(); if (draft.trim()) void change('reply'); }}>
           <label htmlFor="admin-reply" className="block text-xs font-medium">Balasan admin</label>
@@ -204,5 +206,5 @@ function ConversationDialog({ id, onClose, onChange }: { id: string; onClose: ()
       </> : <p className="p-4 text-sm text-cardi-muted" role="status">Memuat percakapan…</p>}
       {error && <div className="shrink-0 border-t border-red-400/20 bg-red-400/10 p-3 text-xs text-red-300" role="alert">{error}<button className="ml-3 min-h-11 underline" onClick={() => { setError(''); void reload(); }}>Muat ulang</button></div>}
     </div>
-  </dialog>;
+  </section>;
 }

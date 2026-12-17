@@ -85,7 +85,7 @@ if (token && !['/auth/register', '/auth/login'].some(path => pm.request.url.toSt
 `)],
   item: [
     { name: '00 · Vendor session', item: [
-      request('Register fake vendor (safe to repeat)', 'POST', '/auth/register', { username: '{{username}}', password: '{{password}}', vendorName: '{{business_name}}' }, 'pm.test("Vendor registered or already exists", () => pm.expect(pm.response.code).to.be.oneOf([201,409]));'),
+      request('Register fake vendor (safe to repeat)', 'POST', '/auth/register', { username: '{{username}}', password: '{{password}}', vendorName: '{{business_name}}', description: 'Kedai kopi demo', address: 'Jakarta, Indonesia', email: 'demo@example.test' }, 'pm.test("Vendor registered or already exists", () => pm.expect(pm.response.code).to.be.oneOf([201,409]));'),
       request('Login vendor', 'POST', '/auth/login', { username: '{{username}}', password: '{{password}}' }, `${check}\nconst cookie = pm.response.headers.get('Set-Cookie') || ''; const match = cookie.match(/cardi_session=([a-f0-9]{64})/); if (!match) throw new Error('Login did not return a session cookie.'); pm.environment.set('session_token', match[1]);`),
       request('Current vendor', 'GET', '/auth/me'),
     ] },

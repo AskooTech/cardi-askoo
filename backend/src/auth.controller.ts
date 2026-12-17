@@ -1,6 +1,6 @@
 import {
   BadRequestException, Body, ConflictException, Controller, Get, HttpCode,
-  Post, Req, Res, UnauthorizedException,
+  Post, Req, Res, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Prisma } from '@prisma/client';
@@ -8,7 +8,7 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Request, Response } from 'express';
 import { DbService } from './db.service';
-import { hashToken, sessionCookie, sessionToken } from './session';
+import { hashToken, sessionCookie, sessionToken, VendorGuard, VendorRequest } from './session';
 
 const deriveKey = promisify(scrypt);
 const sessionDuration = 7 * 24 * 60 * 60 * 1000;
@@ -47,10 +47,17 @@ export class AuthController {
     if (typeof vendorName !== 'string' || vendorName.trim().length < 2 || vendorName.trim().length > 100) {
       throw new BadRequestException('Nama vendor harus terdiri dari 2–100 karakter.');
     }
+    const input = body as Record<string, unknown>;
+    const description = typeof input.description === 'string' ? input.description.trim() : '';
+    const address = typeof input.address === 'string' ? input.address.trim() : '';
+    const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+    if (!description || description.length > 2000 || !address || address.length > 1000 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Jualannya apa, alamat, dan email valid wajib diisi.');
+    }
     const salt = randomBytes(16).toString('hex');
     const key = (await deriveKey(password, salt, 64)) as Buffer;
     const user = await this.db.user.create({
-      data: { username, passwordHash: `${salt}:${key.toString('hex')}`, vendor: { create: { name: vendorName.trim() } } },
+      data: { username, passwordHash: `${salt}:${key.toString('hex')}`, vendor: { create: { name: vendorName.trim(), description, address, email, onboardingCompleted: false } } },
       select: { id: true },
     }).catch((error: unknown) => {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -84,10 +91,17 @@ export class AuthController {
     if (!token) throw new UnauthorizedException();
     const session = await this.db.session.findUnique({
       where: { tokenHash: hashToken(token), expiresAt: { gt: new Date() } },
-      select: { user: { select: { username: true, vendor: { select: { name: true } } } } },
+      select: { user: { select: { username: true, vendor: { select: { name: true, description: true, address: true, email: true, onboardingCompleted: true } } } } },
     });
     if (!session) throw new UnauthorizedException();
     return session.user;
+  }
+
+  @Post('onboarding/complete')
+  @UseGuards(VendorGuard)
+  async completeOnboarding(@Req() request: VendorRequest) {
+    await this.db.vendor.update({ where: { id: request.vendorId }, data: { onboardingCompleted: true } });
+    return { completed: true };
   }
 
   @HttpCode(204)

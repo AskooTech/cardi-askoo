@@ -14,7 +14,19 @@ if [[ "${CARDI_NGROK_SKIP_DB:-false}" != "true" ]]; then
     docker_cmd=(sudo docker)
   fi
   
-  "${docker_cmd[@]}" compose up -d postgres
+  if ! compose_output=$("${docker_cmd[@]}" compose up -d postgres 2>&1); then
+    if [[ "$compose_output" == *"network "*" does not exist"* ]]; then
+      echo "Repairing stale Compose network (database volume is preserved)..."
+      "${docker_cmd[@]}" compose down || true
+      "${docker_cmd[@]}" network rm cardi_default >/dev/null 2>&1 || true
+      "${docker_cmd[@]}" compose up -d postgres
+    else
+      printf '%s\n' "$compose_output" >&2
+      exit 1
+    fi
+  else
+    printf '%s\n' "$compose_output"
+  fi
   for _ in {1..30}; do
     if "${docker_cmd[@]}" compose exec -T postgres pg_isready -U cardi -d cardi >/dev/null 2>&1; then
       break

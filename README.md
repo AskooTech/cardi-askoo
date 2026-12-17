@@ -1,5 +1,10 @@
 # Cardi
 
+Start with the [application overview and scope](docs/APPLICATION_OVERVIEW.md).
+The [feature review](docs/FEATURE_REVIEW.md) records test evidence and remaining limits.
+With the local app running, `npm run simulation:populate` adds labeled POC data
+for the existing `kenniskiu` account through signed simulation webhooks.
+
 Cardi has a Next.js frontend in `frontend/` and a NestJS API in `backend/`. The
 project uses npm workspaces and Prisma with PostgreSQL.
 
@@ -97,7 +102,9 @@ appear for review. The current dashboard shows review reasons. Manual
 approval and reminder delivery are pending. When a signed Meta callback includes both the enrolled number and sender ID,
 Cardi can use the linked sender ID on later callbacks with a hidden number.
 A hidden number without this link goes to review.
-The **Chat** tab groups messages into vendor-owned conversations, with status and channel filters, summary counts, and message history. **Pipeline** is the default homepage. See the simulation guide for admin takeover and AI classification.
+**Dashboard** is the default homepage, with conversation counts, recent chats,
+and a draggable pipeline. **Omnichat** provides conversation history, status and
+channel filters, admin takeover, and return to bot mode.
 
 ### Instagram
 
@@ -129,3 +136,80 @@ approved partner app before configuring delivery.
 ## Local Postman simulation
 
 Run `npm run dev:simulation` to prepare PostgreSQL/Prisma, reuse Askoo Vertex credentials, and start Cardi. Import the generated collection and local environment from `postman/`. See [the simulation guide](postman/README.md) for WhatsApp, Instagram, Shopee, attendance invitations, and bot replies.
+
+## Workspace POC
+
+New registrations require username, password, business name, business description,
+address, and email. The second step offers optional channel onboarding. Existing
+vendors can log in without repeating registration; **Integrasi** remains available.
+
+- **Simulasi:** each channel has a customer chat and image upload. Demo integration
+  and incoming messages are dispatched through signed HTTP webhooks. Socket.IO at
+  `/realtime` refreshes only the authenticated vendor's workspace. Provider accounts
+  and customer messages are simulated; bot responses use the configured Vertex AI.
+- **Omnichat:** `BOT` means Otomatis, `HUMAN` means Perlu dilayani, and `COMPLETED`
+  means Selesai. Admin takeover pauses the bot; only an admin closes conversations.
+  A new message reopens a completed simulation conversation in bot mode. Real
+  provider replies remain unavailable; the existing Meta onboarding is preserved.
+- **Dashboard:** manually moving a pipeline card sets `pipelineManual`. AI cannot
+  replace that stage until the vendor selects **Kembalikan ke AI**. Pipeline stage
+  and chat handling status are independent. Stage changes use revision checks.
+- **Summary:** every newly stored WhatsApp inbound message queues analysis,
+  including messages received while the bot is paused. Text and image invoices
+  can become `INPUT` (sales), `OUTPUT` (purchases), or `UNKNOWN` for review.
+  Filter dates use message arrival dates in Asia/Jakarta. Vendors can correct the
+  direction and mark results correct/incorrect. Ordinary messages are excluded.
+  Delivery retries share one review; invoices resent as distinct messages need
+  manual review. This is not a payment or accounting ledger.
+- **Market Research:** start with the vendor's products, seed keywords, goal,
+  hashtags, region, and platforms. AI expands synonyms, use cases, and customer
+  segments into three search angles per platform. Each run shows its plan,
+  progress, actual search queries, and Google Search suggestions. Only concrete
+  Instagram/Facebook post or Threads permalinks with individually attributed
+  grounding evidence are eligible. Profiles, hashtag feeds, generic group pages,
+  unrelated domains, and evidence shared across several posts are excluded.
+  Results show product fit, evidence, uncertainty, a suggested approach, and a
+  score (not purchase probability). Sellers are labeled separately. Repeated
+  searches preserve vendor drafts and Blast status. Filters support platform
+  and prospect type. The current source is Vertex Google Search grounding;
+  it cannot guarantee coverage of social posts. A successful search may find
+  zero eligible posts. Private/unindexed content is not crawled. Schedules
+  require the backend to remain running.
+- **Blast:** research results have Not progressed / In progress / Done states.
+  Generate and edit a posting draft, copy it, and open the source platform to post
+  manually. Vendor feedback is required when marking Done. No automatic posting
+  or direct-message delivery is claimed by this workflow.
+
+Research and invoice extraction use `VERTEX_WORKSPACE_MODEL`, falling back to
+`VERTEX_SIMULATION_MODEL`, with the existing server-side Google credentials.
+The selected research model needs Google Search grounding support. Apply schema
+updates with `npm run db:generate -w @cardi/backend` and
+`npm run db:deploy -w @cardi/backend`; the dev simulation script already runs them.
+
+### Feature checks
+
+Use a development database and keep the application running for the live checks.
+Live scripts create disposable vendors, remove their records afterward, and make
+real Vertex calls with normal billing. They do not publish posts or send provider
+messages. Avoid running them against production.
+
+```sh
+npm run build -w @cardi/backend
+node scripts/check-simulation.cjs
+node --test backend/test/*.cjs
+node scripts/check-simulation-live.cjs
+CARDI_CHECK_RESEARCH_LIVE=false node scripts/check-workspace-live.cjs
+node scripts/check-research-live.cjs
+```
+
+The separate research check requires genuine public results, writes its evidence
+to `/tmp/cardi-research-live-result.json`, and fails if none qualify. Workspace
+checks cover registration, onboarding, all simulated chat channels, actual Vertex
+replies, pipeline overrides, admin takeover/resume, invoice text/images, Summary
+review, research discussion, and Blast drafts. If discovery is skipped or empty,
+the Blast check uses an explicitly synthetic fixture, not a discovered customer.
+
+`scripts/check-ui.cjs` checks all eight tabs at desktop/mobile sizes and actual
+onboarding/chat interactions. It requires Playwright and Chromium; point
+`CARDI_PLAYWRIGHT_MODULE` at an existing Playwright installation if it is outside
+the project. Screenshots are saved under `/tmp/cardi-ui-review/`.

@@ -1,5 +1,6 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, Header, NotFoundException, Param, Post, Query, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { Channel, ChatStatus, PipelineStage, Prisma } from '@prisma/client';
+import { Throttle } from '@nestjs/throttler';
 import { DbService } from './db.service';
 import { VendorGuard, VendorRequest } from './session';
 import { simulationEnabled } from './simulation/simulation.controller';
@@ -21,6 +22,7 @@ export class ConversationController {
   constructor(private readonly db: DbService) {}
 
   @Get()
+  @Throttle({ default: { limit: 600, ttl: 60_000 } })
   @Header('Cache-Control', 'no-store')
   async list(@Req() req: VendorRequest, @Query() query: Record<string, string>) {
     if (Object.values(query).some((value) => typeof value !== 'string')) throw new BadRequestException('Filter tidak valid.');
@@ -32,7 +34,7 @@ export class ConversationController {
     const search = query.search?.trim().slice(0, 100);
     const base: Prisma.ConversationWhereInput = {
       connection: { vendorId: req.vendorId, channel }, isGroup: query.view === 'pipeline' ? false : undefined,
-      OR: search ? [{ externalId: { contains: search, mode: 'insensitive' } }, { lastMessagePreview: { contains: search, mode: 'insensitive' } }] : undefined,
+      OR: search ? [{ contactName: { contains: search, mode: 'insensitive' } }, { externalId: { contains: search, mode: 'insensitive' } }, { lastMessagePreview: { contains: search, mode: 'insensitive' } }] : undefined,
     };
     const where = { ...base, chatStatus, pipelineStage };
     const [items, total, summary, stages] = await this.db.$transaction([
@@ -59,10 +61,26 @@ export class ConversationController {
     const messages = await this.db.message.findMany({
       where: { threadId: id, OR: cursor ? [{ sentAt: { lt: cursor.sentAt } }, { sentAt: cursor.sentAt, id: { lt: cursor.id } }] : undefined },
       orderBy: [{ sentAt: 'desc' }, { id: 'desc' }], take: 51,
-      select: { id: true, body: true, sentAt: true, direction: true, authorType: true, authorName: true, senderId: true },
+      select: { id: true, body: true, sentAt: true, direction: true, authorType: true, authorName: true, senderId: true, attachmentData: true, attachmentMimeType: true },
     });
     const hasMore = messages.length > 50;
     return { ...thread, canReply: thread.connection.isSimulation && simulationEnabled(), messages: messages.slice(0, 50).reverse(), hasMore };
+  }
+
+  @Post(':id/stage')
+  async stage(@Req() req: VendorRequest, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const thread = await this.thread(req.vendorId, id);
+    if (thread.isGroup) throw new BadRequestException('Grup tidak memiliki pipeline penjualan.');
+    const expected = revision(body);
+    if (typeof body.manual !== 'boolean') throw new BadRequestException('Mode pipeline diperlukan.');
+    const stage = enumValue(String(body.pipelineStage ?? ''), Object.values(PipelineStage));
+    if (body.manual && !stage) throw new BadRequestException('Tahap diperlukan.');
+    const result = await this.db.conversation.updateMany({ where: { id, revision: expected }, data: {
+      ...(body.manual ? { pipelineStage: stage, pipelineReason: `Diubah oleh ${req.username}.` } : { pipelineReason: 'AI akan memperbarui tahap pada pesan berikutnya.' }),
+      pipelineManual: body.manual, pipelineUpdatedAt: new Date(), revision: { increment: 1 },
+    } });
+    if (!result.count) throw new ConflictException('Percakapan berubah. Muat ulang sebelum memindahkan.');
+    return this.detail(req, id);
   }
 
   @Post(':id/status')

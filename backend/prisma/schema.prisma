@@ -10,6 +10,11 @@ datasource db {
 model Vendor {
   id          String       @id @default(uuid())
   name        String
+  description String?
+  address     String?
+  email       String?
+  onboardingCompleted Boolean @default(true)
+  objectives ResearchObjective[]
   users       User[]
   connections Connection[]
 }
@@ -72,6 +77,10 @@ model Message {
   thread Conversation? @relation(fields: [threadId], references: [id], onDelete: Cascade)
   authorType String @default("CUSTOMER")
   authorName String?
+  attachmentData String? @db.Text
+  mediaId String?
+  summary TransactionReview?
+  attachmentMimeType String?
 
   @@index([threadId, sentAt, id])
 
@@ -200,6 +209,8 @@ model Conversation {
   isGroup Boolean @default(false)
   chatStatus ChatStatus @default(BOT)
   pipelineStage PipelineStage @default(NEW_LEAD)
+  contactName String?
+  pipelineManual Boolean @default(false)
   pipelineReason String?
   pipelineUpdatedAt DateTime?
   handoffReason String?
@@ -212,4 +223,90 @@ model Conversation {
 
   @@unique([connectionId, externalId])
   @@index([connectionId, chatStatus, lastMessageAt])
+}
+
+
+model ResearchObjective {
+  id String @id @default(uuid())
+  vendorId String
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  title String
+  goal String
+  hashtags String[]
+  region String
+  platforms String[]
+  intervalHours Int @default(24)
+  enabled Boolean @default(false)
+  runRequested Boolean @default(false)
+  searchEvidence Json?
+  products String @default("")
+  keywords String[] @default([])
+  searchPlan Json?
+  runProgress String?
+  nextRunAt DateTime @default(now())
+  leaseUntil DateTime?
+  lastRunAt DateTime?
+  lastError String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  messages ResearchMessage[]
+  results ResearchResult[]
+  @@index([enabled, nextRunAt])
+  @@index([vendorId, createdAt])
+}
+
+model ResearchMessage {
+  id String @id @default(uuid())
+  objectiveId String
+  objective ResearchObjective @relation(fields: [objectiveId], references: [id], onDelete: Cascade)
+  role String
+  text String
+  createdAt DateTime @default(now())
+  @@index([objectiveId, createdAt])
+}
+
+model ResearchResult {
+  id String @id @default(uuid())
+  objectiveId String
+  objective ResearchObjective @relation(fields: [objectiveId], references: [id], onDelete: Cascade)
+  platform String
+  url String
+  title String
+  excerpt String
+  kind String @default("POST")
+  assessment Json?
+  leadScore Int @default(0)
+  leadType String @default("UNCLEAR")
+  matchedQuery String?
+  discoveredAt DateTime @default(now())
+  status String @default("NOT_PROGRESSED")
+  template String?
+  vendorFeedback String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([objectiveId, url])
+  @@index([objectiveId, status])
+}
+
+model TransactionReview {
+  id String @id @default(uuid())
+  messageId String @unique
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  status String @default("PENDING")
+  direction String @default("UNKNOWN")
+  items Json?
+  amount Decimal? @db.Decimal(18, 2)
+  currency String @default("IDR")
+  occurredOn String?
+  invoiceNumber String?
+  reason String?
+  validation String @default("UNREVIEWED")
+  reviewedBy String?
+  reviewedAt DateTime?
+  revision Int @default(0)
+  attempts Int @default(0)
+  availableAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([status, availableAt])
 }

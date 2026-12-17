@@ -14,7 +14,8 @@
     "build": "npm run build --workspaces",
     "simulation:setup": "node scripts/setup-simulation.mjs && node scripts/generate-postman.mjs",
     "dev:simulation": "bash scripts/dev-simulation.sh",
-    "simulation:check": "npm run build -w @cardi/backend && node scripts/check-simulation.cjs"
+    "simulation:check": "npm run build -w @cardi/backend && node scripts/check-simulation.cjs",
+    "simulation:populate": "node scripts/populate-simulation.cjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

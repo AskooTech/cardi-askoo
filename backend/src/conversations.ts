@@ -12,6 +12,10 @@ export async function recordIncoming(db: Prisma.TransactionClient, message: Mess
     },
     update: { lastMessageId: message.id, lastMessagePreview: message.body?.slice(0, 200) ?? null, lastMessageAt: new Date(), revision: { increment: 1 } },
   });
+  const connection = await db.connection.findUnique({ where: { id: message.connectionId }, select: { channel: true } });
+  if (connection?.channel === 'WHATSAPP') await db.transactionReview.upsert({
+    where: { messageId: message.id }, create: { messageId: message.id }, update: {},
+  });
   await db.message.update({ where: { id: message.id }, data: { threadId: thread.id } });
   if (thread.chatStatus === 'COMPLETED') {
     return db.conversation.update({ where: { id: thread.id }, data: { chatStatus: initialStatus, handoffReason: null } });

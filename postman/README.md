@@ -108,3 +108,20 @@ Conversation endpoints (vendor session and allowed Origin required for writes):
 - `POST /api/inbox/conversations/:id/reply` with `{ "text": "Halo, saya bantu ya.", "requestId": "<unique UUID>", "revision": 1 }` — local admin reply. A revision conflict returns 409; refresh and review the latest messages before retrying.
 
 The original `GET /api/inbox` remains available for existing Postman requests.
+
+## Simulation UI webhooks and realtime updates
+
+The logged-in Simulation page sends text/photos to `/api/simulation/messages/:channel`. The backend builds a WhatsApp/Instagram-shaped event (or the local Shopee envelope), signs its exact JSON bytes using `CARDI_SIMULATION_SECRET`, and makes an HTTP POST to `/simulation/webhooks/:channel` on its own configured `PORT`. Postman uses that same handler via `/api/simulation/webhooks/:channel`. The handler validates the signature and vendor session, stores the callback/message, and queues Vertex processing. The internal HTTP hop stays local, so ngrok shows the UI dispatch request; backend logs show the signed webhook receipt and storage result.
+
+Photos use a local `simulation_image: { data: "<base64>", mimeType: "image/png" }` extension on the event. Supported formats are JPEG, PNG, and WebP, up to 2 MB. This extension is specific to Cardi simulation.
+
+Simulation, Chat, and Pipeline subscribe to authenticated Socket.IO notifications over WebSocket at `/realtime` on the same frontend/ngrok origin. No additional public port or browser secret is required. Incoming callbacks, bot results, retries, admin replies, and status changes trigger refreshes. Connections are restricted by `APP_ORIGIN`, and each notification rechecks the session. Chat/Pipeline retain a 30-second recovery refresh for other provider events; the Simulation page replaces its two-second polling with socket updates and reconnect refreshes. Restart both dev servers once after installing this update so Next.js loads the new proxy route.
+
+Checks (no provider calls; in-memory persistence):
+
+```bash
+npm run build -w @cardi/backend
+node --test backend/test/simulation-realtime.cjs
+# Also exercise the actual Next.js development proxy using temporary local ports:
+CARDI_TEST_NEXT_PROXY=true node --test backend/test/simulation-realtime.cjs
+```

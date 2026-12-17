@@ -32,6 +32,7 @@
 
 @layer components {
   .auth-input { @apply mt-2 block min-h-11 w-full rounded-md border border-cardi-line bg-cardi-panel px-3 text-sm text-cardi-ink transition placeholder:text-cardi-muted focus:border-cardi-muted; }
+  .select-field { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 1rem center; background-size: 1rem; }
 }
 
 @keyframes fade-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
@@ -39,3 +40,6 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Reserve the chevron area even when a field also uses horizontal padding utilities. */
+select.select-field { padding-right: 2.75rem; }

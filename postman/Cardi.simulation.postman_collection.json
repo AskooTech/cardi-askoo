@@ -41,7 +41,7 @@
             "url": "{{base_url}}/auth/register",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\",\n  \"vendorName\": \"{{business_name}}\"\n}",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\",\n  \"vendorName\": \"{{business_name}}\",\n  \"description\": \"Kedai kopi demo\",\n  \"address\": \"Jakarta, Indonesia\",\n  \"email\": \"demo@example.test\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
