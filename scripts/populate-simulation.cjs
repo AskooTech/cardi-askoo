@@ -89,7 +89,7 @@ async function main() {
       let result;
       if (existing) {
         result = { threadId: existing.threadId, callback: existing.simulationCallback };
-        if (result.callback?.status === 'FAILED') await call(`/simulation/callbacks/${result.callback.id}/retry`, {});
+        if (result.callback?.status === 'FAILED') warnings.push(`${fixture.key}: callback FAILED; rerun will preserve it. Use the callback retry control after Vertex is available.`);
       } else result = await call(`/simulation/webhooks/${connection.channel.toLowerCase()}`, payloadFor(connection, fixture, fixture.image ? invoice : null), true);
       if (!result.callback) throw new Error('Demo message exists without its callback. Inspect it before retrying.');
       const callback = await waitFor(fixture.key, () => db.simulationCallback.findUnique({ where: { id: result.callback.id } }), row => row && ['REPLIED', 'PAUSED', 'SUPERSEDED', 'FAILED'].includes(row.status));

@@ -1,6 +1,6 @@
 # Cardi — application overview and scope
 
-Last reviewed: **16 December 2026**. This document describes the repository's
+Last reviewed: **17 December 2026**. This document describes the repository's
 current implementation and product decisions. Read it before exploring the
 whole repository. For a new task, inspect the relevant files and changes since
 this review; this document is not a guarantee that every deployment is healthy.
@@ -218,9 +218,11 @@ It creates separate **Demo** accounts and labeled contacts:
 
 It uses a temporary session and removes it afterward. IDs are deterministic;
 reruns reuse existing messages/connections and preserve manual chat edits.
-Existing expired invitations are not silently replaced. Failures return a
-nonzero exit status; inspect the output instead of assuming the fixture is ready.
-Bot and invoice work uses Vertex and can incur normal service charges.
+Existing expired invitations are not silently replaced. Vertex-dependent bot
+or invoice failures are reported with a nonzero exit status and remain visible
+for retry in the app; rerunning does not silently reprocess a failed callback.
+Inspect the output and callback/Summary status before treating every AI example
+as ready. Bot and invoice work uses Vertex and can incur normal service charges.
 
 Overrides for a separate **local** test database/API: `DATABASE_URL`,
 `CARDI_POPULATE_BASE`, `CARDI_POPULATE_USER`, `CARDI_POPULATE_ORIGIN`.

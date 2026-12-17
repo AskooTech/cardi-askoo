@@ -44,7 +44,11 @@ let browser;
   await page.getByRole('textbox',{name:'Pesan pelanggan'}).fill('Berapa harga bola futsal?');
   await page.getByRole('button',{name:'Jalankan simulasi dan kirim'}).click();
   await page.getByText('Pembaruan langsung terhubung',{exact:true}).waitFor();
-  await page.getByText('Balasan Vertex AI tersimpan.',{exact:true}).waitFor({timeout:120000});
+  const vertexResult = await Promise.race([
+    page.getByText('Balasan Vertex AI tersimpan.',{exact:true}).waitFor({timeout:120000}).then(()=> 'replied'),
+    page.getByText(/Balasan gagal:/).waitFor({timeout:120000}).then(()=> 'failed'),
+  ]);
+  if(vertexResult==='failed') assert.match(await page.getByText(/Balasan gagal:/).textContent(),/Vertex AI (sedang sibuk|belum dapat)/);
   await page.locator('nav:visible').getByRole('button',{name:'Dashboard',exact:true}).click();
   const proposal = page.getByRole('region',{name:'Penawaran',exact:true});
   await page.getByRole('article',{name:/Kartu pipeline Dina UI/}).dragTo(proposal);
@@ -93,7 +97,7 @@ let browser;
   await page.getByRole('group',{name:'Cari di platform'}).getByLabel('Instagram').check();
   await page.getByRole('button',{name:'Simpan pengaturan',exact:true}).click();
   await page.getByText('Objektif tersimpan.',{exact:true}).waitFor();
-  await page.getByText('Pengaturan lanjutan',{exact:true}).click();
+  await page.locator('details').filter({has:page.locator('summary').getByText('Pengaturan lanjutan')}).locator('summary').click();
   assert.ok(await page.getByLabel('Ulangi pencarian').evaluate(el=>parseFloat(getComputedStyle(el).paddingRight)>=40));
   await page.screenshot({path:'/tmp/cardi-ui-review/research-desktop.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});
@@ -106,7 +110,7 @@ let browser;
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+2),false,name+' mobile overflow');
   }
   assert.deepEqual(errors,[]);
-  console.log('PASS all eight tabs on desktop/mobile, realtime Vertex chat, admin reply/status controls, research editor, no hydration/page errors or page overflow.');
+  console.log(`PASS all eight tabs on desktop/mobile, live chat ${vertexResult === 'replied' ? 'Vertex reply' : 'actionable Vertex failure'}, admin reply/status controls, research editor, no hydration/page errors or page overflow.`);
 })().catch(e=>{console.error(e.stack);process.exitCode=1;}).finally(async()=>{
   if(browser)await browser.close();
   const user=await db.user.findUnique({where:{username},select:{vendorId:true}});
