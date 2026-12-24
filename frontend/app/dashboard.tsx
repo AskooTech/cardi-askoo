@@ -8,6 +8,8 @@ const statuses = { HUMAN: 'Perlu dilayani', BOT: 'Otomatis', COMPLETED: 'Selesai
 const icons = { WHATSAPP: 'whatsapp', INSTAGRAM: 'instagram', SHOPEE: 'shopee' } as const;
 type Thread = { id: string; contactName: string | null; externalId: string; lastMessagePreview: string | null; lastMessageAt: string; chatStatus: string; pipelineStage: string; pipelineManual: boolean; revision: number; connection: { channel: keyof typeof icons; isSimulation: boolean } };
 type Listing = { items: Thread[]; total: number; summary: Record<string, number>; stages: Record<string, number> };
+type Column = { items: Thread[]; total: number; skip: number };
+type Board = { stages: Record<string, Column> };
 const time = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 function Contact({ thread }: { thread: Thread }) {
   return <><div className="flex min-w-0 items-center gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-cardi-mint text-cardi-leaf"><Icon name={icons[thread.connection.channel]} className="h-5 w-5" /></span><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{thread.contactName || thread.externalId}</p><p className="truncate text-xs text-cardi-muted">{thread.connection.channel === 'WHATSAPP' ? '+' : ''}{thread.externalId} · {thread.connection.channel}</p></div></div><p className="mt-3 line-clamp-2 break-words text-sm text-cardi-muted">{thread.lastMessagePreview || 'Lampiran pesan'}</p></>;
@@ -16,13 +18,21 @@ export function Dashboard() {
   const [filter, setFilter] = useState('');
   const { data, error, reload } = useResource<Listing>('inbox/conversations' + (filter ? '?status=' + filter : ''));
   const [count, setCount] = useState(5), [failure, setFailure] = useState(''), [busy, setBusy] = useState(false);
-  const [refreshVersion, setRefreshVersion] = useState(0);
   const [dragged, setDragged] = useState<Thread | null>(null);
+  // Every column's offset travels in one query, so paging a column stays a single request.
+  const [skips, setSkips] = useState<Record<string, number>>({});
+  // Sorted so the same set of offsets always produces the same path, whatever order they were set in.
+  const offsets = Object.entries(skips).filter(([, skip]) => skip > 0).map(([stage, skip]) => `${stage}:${skip}`).sort().join(',');
+  const board = useResource<Board>('inbox/conversations/board' + (offsets ? '?skip=' + encodeURIComponent(offsets) : ''));
+  // Keep the previous columns on screen while a page change loads, instead of blanking all seven.
+  const lastBoard = useRef<Board | null>(null);
+  if (board.data) lastBoard.current = board.data;
+  const columns = board.data ?? lastBoard.current;
   async function move(thread: Thread, stage: string, manual = true) {
     if (busy) return; setBusy(true); setFailure('');
-    try { await post(`inbox/conversations/${thread.id}/stage`, { revision: thread.revision, pipelineStage: stage, manual }); reload(); }
-    catch (e) { setFailure(e instanceof Error ? e.message : 'Gagal memindahkan.'); reload(); }
-    finally { setBusy(false); setDragged(null); setRefreshVersion((value) => value + 1); }
+    try { await post(`inbox/conversations/${thread.id}/stage`, { revision: thread.revision, pipelineStage: stage, manual }); }
+    catch (e) { setFailure(e instanceof Error ? e.message : 'Gagal memindahkan.'); }
+    finally { setBusy(false); setDragged(null); reload(); board.reload(); }
   }
   return <div className="space-y-6"><ErrorNotice text={error || failure} />
     <section className={panel + ' overflow-hidden'} aria-label="Daftar percakapan">
@@ -30,27 +40,24 @@ export function Dashboard() {
       <div className="divide-y divide-cardi-line">{data?.items.slice(0, count).map((thread) => <button key={thread.id} onClick={() => openChat(thread.id)} className="grid min-h-[76px] w-full items-center gap-3 p-4 text-left transition hover:bg-cardi-elevated sm:grid-cols-[minmax(180px,1fr)_minmax(180px,2fr)_auto]"><div className="flex min-w-0 items-center gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-cardi-elevated text-cardi-muted"><Icon name={icons[thread.connection.channel]} className="h-4 w-4" /></span><div className="min-w-0"><p className="truncate text-sm font-medium">{thread.contactName || thread.externalId}</p><p className="mt-1 truncate text-xs text-cardi-muted">{thread.externalId}</p></div></div><p className="line-clamp-1 text-sm text-cardi-muted sm:pl-2">{thread.lastMessagePreview || 'Lampiran pesan'}</p><span className="hidden items-center gap-2 text-[11px] text-cardi-muted sm:flex"><span className="rounded-full border border-cardi-line px-2.5 py-1">{thread.connection.channel}</span><time>{time(thread.lastMessageAt)}</time></span></button>)}{data && !data.items.length && <p className="p-8 text-center text-sm text-cardi-muted">Belum ada chat pada kategori ini. Hubungkan kanal atau coba Simulasi.</p>}</div>
       {data && data.total > count && <button className="min-h-11 w-full border-t border-cardi-line text-sm font-medium text-cardi-leaf hover:bg-cardi-elevated" onClick={() => count >= data.items.length ? window.location.hash = 'chat' : setCount(count + 5)}>Tampilkan lebih banyak</button>}
     </section>
-    <div><div className="flex flex-wrap items-end justify-between gap-2"><div><h2 className="font-semibold">Pipeline pelanggan</h2><p className="mt-1 text-sm text-cardi-muted">Seret kartu ke tahap yang sesuai. Atau gunakan tombol panah pada kartu untuk memindahkan satu tahap.</p></div><button className={button} onClick={() => { window.location.hash = 'chat'; }}>Buka semua chat</button></div></div>
-    <div className="flex gap-4 overflow-x-auto pb-3" aria-label="Pipeline">{Object.entries(stages).map(([key,label]) => <PipelineColumn key={key} stage={key} label={label} refreshVersion={refreshVersion} busy={busy} dragged={dragged} setDragged={setDragged} move={move} />)}</div>
+    <div><div className="flex flex-wrap items-end justify-between gap-2"><div><h2 className="font-semibold">Pipeline pelanggan</h2><p className="mt-1 text-sm text-cardi-muted">Seret kartu ke tahap yang sesuai. Atau gunakan tombol panah pada kartu untuk memindahkan satu tahap.</p></div><button className={button} onClick={() => { window.location.hash = 'chat'; }}>Buka semua chat</button></div><div className="mt-3"><ErrorNotice text={board.error} /></div></div>
+    <div className="flex gap-4 overflow-x-auto pb-3" aria-label="Pipeline">{Object.entries(stages).map(([key,label]) => <PipelineColumn key={key} stage={key} label={label} column={columns?.stages[key]} busy={busy} dragged={dragged} setDragged={setDragged} move={move} setSkip={(value) => setSkips((current) => ({ ...current, [key]: value }))} />)}</div>
   </div>;
 }
-function PipelineColumn({ stage, label, busy, dragged, setDragged, move, refreshVersion }: { refreshVersion: number; stage: string; label: string; busy: boolean; dragged: Thread | null; setDragged: (t: Thread | null) => void; move: (t: Thread, s: string, manual?: boolean) => Promise<void> }) {
-  const [count, setCount] = useState(5), [page, setPage] = useState(0);
+function PipelineColumn({ stage, label, busy, dragged, setDragged, move, column, setSkip }: { column?: Column; setSkip: (skip: number) => void; stage: string; label: string; busy: boolean; dragged: Thread | null; setDragged: (t: Thread | null) => void; move: (t: Thread, s: string, manual?: boolean) => Promise<void> }) {
+  const [count, setCount] = useState(5);
   const [over, setOver] = useState(false);
-  const { data, error, reload } = useResource<Listing>(`inbox/conversations?view=pipeline&stage=${stage}&skip=${page * 50}`);
-  // Mount already loads the column; only a later mutation needs the extra refresh.
-  const mounted = useRef(false);
-  useEffect(() => { if (mounted.current) reload(); else mounted.current = true; }, [refreshVersion]);
+  const data = column, page = Math.floor((column?.skip ?? 0) / 50);
   useEffect(() => { if (!dragged) setOver(false); }, [dragged]);
   return <section className={'w-72 shrink-0 rounded-xl border p-3 transition-colors ' + (over ? 'border-cardi-leaf bg-cardi-mint/50' : 'border-cardi-line bg-cardi-panel/50')} onDragOver={(e) => { if (dragged && !busy) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOver(true); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }} onDrop={(e) => { e.preventDefault(); setOver(false); const thread = dragged || data?.items.find((item) => item.id === e.dataTransfer.getData('text/plain')); if (thread && !busy && thread.pipelineStage !== stage) void move(thread, stage); }} aria-label={label}>
-    <div className="mb-4 flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{label}</h3><span className="text-xs text-cardi-muted">{data?.total ?? '—'}</span></div><ErrorNotice text={error} />
+    <div className="mb-4 flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{label}</h3><span className="text-xs text-cardi-muted">{data?.total ?? '—'}</span></div>
     <div className="space-y-3">{data?.items.slice(0,count).map((thread) => <article key={thread.id} tabIndex={0} draggable={!busy} onKeyDown={(event) => { if (event.target !== event.currentTarget) return; if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return; event.preventDefault(); const index = Object.keys(stages).indexOf(stage), next = Object.keys(stages)[index + (event.key === 'ArrowRight' ? 1 : -1)]; if (next) void move(thread, next); }} onDragStart={(event) => { event.dataTransfer.setData('text/plain', thread.id); event.dataTransfer.effectAllowed='move'; setDragged(thread); }} onDragEnd={() => { setDragged(null); setOver(false); }} aria-label={'Kartu pipeline ' + (thread.contactName || thread.externalId) + ', seret ke tahap lain atau tekan panah kiri atau kanan'} className={panel + ' cursor-grab p-4 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cardi-leaf'}>
       <div className="mb-3 flex items-start gap-2"><span className="mt-0.5 text-cardi-muted" aria-hidden="true">⠿</span><button className="min-w-0 flex-1 text-left" onClick={() => openChat(thread.id)}><Contact thread={thread} /></button></div><p className="mb-2 text-xs text-cardi-muted">{thread.pipelineManual ? 'Tahap manual' : 'Diklasifikasi AI'}</p>
       <div className="flex items-center justify-between gap-2"><button className="grid h-11 w-11 place-items-center rounded-lg border border-cardi-line text-cardi-muted hover:bg-cardi-elevated disabled:opacity-30" aria-label={'Pindahkan ' + (thread.contactName || thread.externalId) + ' ke tahap sebelumnya'} disabled={busy || stage === 'NEW_LEAD'} onClick={() => void move(thread, Object.keys(stages)[Object.keys(stages).indexOf(stage) - 1])}>←</button><button className="grid h-11 w-11 place-items-center rounded-lg border border-cardi-line text-cardi-muted hover:bg-cardi-elevated disabled:opacity-30" aria-label={'Pindahkan ' + (thread.contactName || thread.externalId) + ' ke tahap berikutnya'} disabled={busy || stage === 'LOST'} onClick={() => void move(thread, Object.keys(stages)[Object.keys(stages).indexOf(stage) + 1])}>→</button></div>
       {thread.pipelineManual && <button className="mt-1 min-h-11 text-xs text-cardi-leaf" disabled={busy} onClick={() => void move(thread, thread.pipelineStage, false)}>Kembalikan ke AI</button>}
     </article>)}{data && !data.items.length && <p className="py-10 text-center text-sm text-cardi-muted">Belum ada percakapan</p>}</div>
     {data && data.items.length > count && <button className={button + ' mt-3 w-full'} onClick={() => setCount(count + 5)}>Tampilkan lebih banyak</button>}
-    {data && (page > 0 || data.total > (page+1)*50) && <div className="mt-3 flex gap-2"><button className={button} disabled={!page} onClick={() => { setPage(page-1); setCount(5); }}>Sebelumnya</button><button className={button} disabled={data.total <= (page+1)*50} onClick={() => { setPage(page+1); setCount(5); }}>Berikutnya</button></div>}
+    {data && (page > 0 || data.total > (page+1)*50) && <div className="mt-3 flex gap-2"><button className={button} disabled={!page} onClick={() => { setSkip((page-1)*50); setCount(5); }}>Sebelumnya</button><button className={button} disabled={data.total <= (page+1)*50} onClick={() => { setSkip((page+1)*50); setCount(5); }}>Berikutnya</button></div>}
   </section>;
 }
 export function Omnichat({ selectedId, initialStatus = '' }: { selectedId?: string; initialStatus?: string }) {

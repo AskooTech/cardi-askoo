@@ -18,6 +18,20 @@ function enumValue<T extends string>(value: string | undefined, values: T[]): T 
   if (!values.includes(value as T)) throw new BadRequestException('Filter tidak valid.');
   return value as T;
 }
+// "NEW_LEAD:0,PROPOSAL:50" — one board request carries the offset each column is on,
+// so paging a single column still costs one request instead of one request per column.
+function boardOffsets(value: string | undefined) {
+  const offsets = Object.fromEntries(Object.values(PipelineStage).map((stage) => [stage, 0])) as Record<PipelineStage, number>;
+  for (const pair of (value ?? '').split(',').filter(Boolean)) {
+    const [stage, raw] = pair.split(':');
+    const skip = Number(raw);
+    if (!Object.values(PipelineStage).includes(stage as PipelineStage) || !Number.isSafeInteger(skip) || skip < 0 || skip > 100_000) {
+      throw new BadRequestException('Halaman pipeline tidak valid.');
+    }
+    offsets[stage as PipelineStage] = skip;
+  }
+  return offsets;
+}
 
 @Controller('inbox/conversations')
 @UseGuards(VendorGuard)
@@ -47,6 +61,29 @@ export class ConversationController {
       this.db.conversation.groupBy({ by: ['pipelineStage'], orderBy: { pipelineStage: 'asc' }, where: { ...base, chatStatus }, _count: true }),
     ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     return { items, total, summary: Object.fromEntries(summary.map((row) => [row.chatStatus, row._count])), stages: Object.fromEntries(stages.map((row) => [row.pipelineStage, row._count])) };
+  }
+
+  // Declared before @Get(':id') so that /board is a route and never read as a conversation id.
+  // The whole pipeline board is one request: seven columns used to mean seven round trips,
+  // seven session lookups and seven transactions on every realtime notification.
+  @Get('board')
+  @Throttle({ default: { limit: 600, ttl: 60_000 } })
+  @Header('Cache-Control', 'no-store')
+  async board(@Req() req: VendorRequest, @Query() query: Record<string, string>) {
+    if (Object.values(query).some((value) => typeof value !== 'string')) throw new BadRequestException('Filter tidak valid.');
+    const offsets = boardOffsets(query.skip);
+    const channel = enumValue(query.channel, Object.values(Channel));
+    const order = Object.values(PipelineStage);
+    const base: Prisma.ConversationWhereInput = { connection: { vendorId: req.vendorId, channel }, isGroup: false };
+    const [counts, ...columns] = await this.db.$transaction([
+      this.db.conversation.groupBy({ by: ['pipelineStage'], orderBy: { pipelineStage: 'asc' }, where: base, _count: true }),
+      ...order.map((stage) => this.db.conversation.findMany({
+        where: { ...base, pipelineStage: stage }, include: { connection: { select: connectionSelect } },
+        orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], take: 50, skip: offsets[stage],
+      })),
+    ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const totals = Object.fromEntries(counts.map((row) => [row.pipelineStage, row._count]));
+    return { stages: Object.fromEntries(order.map((stage, index) => [stage, { items: columns[index], total: totals[stage] ?? 0, skip: offsets[stage] }])) };
   }
 
   private async thread(vendorId: string, id: string) {
