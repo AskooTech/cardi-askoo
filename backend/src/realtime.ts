@@ -32,16 +32,24 @@ export class Realtime implements OnModuleDestroy {
   }
 
   // Revalidate before each notification so logout and session expiry stop delivery.
+  // One query covers every socket of this vendor; a mutation must not cost a query per open tab.
   async changed(vendorId: string) {
     if (!this.io) return;
     const sockets = [...this.io.sockets.sockets.values()].filter((socket) => socket.data.vendorId === vendorId);
-    await Promise.all(sockets.map(async (socket) => {
-      try {
-        const session = await this.db.session.findUnique({ where: { tokenHash: socket.data.tokenHash, expiresAt: { gt: new Date() } }, select: { tokenHash: true } });
-        if (!session) { socket.disconnect(true); return; }
-        socket.emit('workspace.changed');
-      } catch { socket.disconnect(true); }
-    }));
+    if (!sockets.length) return;
+    const tokenHashes = [...new Set(sockets.map((socket) => socket.data.tokenHash as string))];
+    let live: Set<string>;
+    try {
+      const rows = await this.db.session.findMany({ where: { tokenHash: { in: tokenHashes }, expiresAt: { gt: new Date() } }, select: { tokenHash: true } });
+      live = new Set(rows.map((row) => row.tokenHash));
+    } catch {
+      for (const socket of sockets) socket.disconnect(true);
+      return;
+    }
+    for (const socket of sockets) {
+      if (live.has(socket.data.tokenHash as string)) socket.emit('workspace.changed');
+      else socket.disconnect(true);
+    }
   }
   onModuleDestroy() { this.io?.close(); }
 }

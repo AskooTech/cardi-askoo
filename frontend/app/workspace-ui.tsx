@@ -24,8 +24,12 @@ export function useResource<T>(path: string) {
       catch (e) { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Gagal memuat.'); }
       finally { running = false; }
     };
-    void load(); const unsubscribe = subscribeWorkspace(() => void load());
-    return () => { controller.abort(); unsubscribe(); };
+    // One mutation makes the server notify every open resource. Collapse a burst of notifications
+    // into a single refetch per resource instead of one request per event.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => { if (timer) return; timer = setTimeout(() => { timer = undefined; void load(); }, 250); };
+    void load(); const unsubscribe = subscribeWorkspace(schedule);
+    return () => { controller.abort(); unsubscribe(); if (timer) clearTimeout(timer); };
   }, [path, version]);
   return { data, error, reload: () => refresh((v) => v + 1) };
 }

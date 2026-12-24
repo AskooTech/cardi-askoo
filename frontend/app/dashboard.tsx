@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ConversationPanel } from './inbox';
 import { Icon } from './brand';
 import { button, ErrorNotice, openChat, panel, post, field, selectField, useResource } from './workspace-ui';
@@ -38,7 +38,9 @@ function PipelineColumn({ stage, label, busy, dragged, setDragged, move, refresh
   const [count, setCount] = useState(5), [page, setPage] = useState(0);
   const [over, setOver] = useState(false);
   const { data, error, reload } = useResource<Listing>(`inbox/conversations?view=pipeline&stage=${stage}&skip=${page * 50}`);
-  useEffect(() => { reload(); }, [refreshVersion]);
+  // Mount already loads the column; only a later mutation needs the extra refresh.
+  const mounted = useRef(false);
+  useEffect(() => { if (mounted.current) reload(); else mounted.current = true; }, [refreshVersion]);
   useEffect(() => { if (!dragged) setOver(false); }, [dragged]);
   return <section className={'w-72 shrink-0 rounded-xl border p-3 transition-colors ' + (over ? 'border-cardi-leaf bg-cardi-mint/50' : 'border-cardi-line bg-cardi-panel/50')} onDragOver={(e) => { if (dragged && !busy) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOver(true); } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }} onDrop={(e) => { e.preventDefault(); setOver(false); const thread = dragged || data?.items.find((item) => item.id === e.dataTransfer.getData('text/plain')); if (thread && !busy && thread.pipelineStage !== stage) void move(thread, stage); }} aria-label={label}>
     <div className="mb-4 flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{label}</h3><span className="text-xs text-cardi-muted">{data?.total ?? '—'}</span></div><ErrorNotice text={error} />

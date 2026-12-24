@@ -8,7 +8,7 @@ import { selectField } from './workspace-ui';
 
 type Channel = 'WHATSAPP' | 'INSTAGRAM' | 'SHOPEE';
 type Connection = { id: string; channel: Channel; simulationProfile: { businessName?: string; phoneNumber?: string } };
-type Message = { id: string; body: string | null; sentAt: string; direction: string; authorType: string; authorName: string | null; attachmentData: string | null; attachmentMimeType: string | null };
+type Message = { id: string; body: string | null; sentAt: string; direction: string; authorType: string; authorName: string | null; attachmentMimeType: string | null };
 type Conversation = { id: string; externalId: string; messages: Message[] };
 type Callback = { status: string; error: string | null };
 const channels: Channel[] = ['WHATSAPP', 'INSTAGRAM', 'SHOPEE'];
@@ -141,7 +141,7 @@ export function SimulationPage() {
         {!conversation?.messages.length && <div className="m-auto max-w-sm py-8 text-center"><Icon name="chat" className="mx-auto h-7 w-7 text-cardi-leaf" /><p className="mt-3 text-sm font-medium">Mulai percakapan</p><p className="mt-1 text-xs leading-5 text-cardi-muted">Tulis sebagai pelanggan, lalu jalankan simulasinya.</p></div>}
         {conversation?.messages.map((message) => <div key={message.id} className={'flex ' + (message.direction === 'OUTBOUND' ? 'justify-end' : 'justify-start')}><div className={'max-w-[85%] rounded-xl border px-3.5 py-3 ' + (message.direction === 'OUTBOUND' ? 'border-cardi-leaf/20 bg-cardi-mint' : 'border-cardi-line bg-cardi-panel')}>
           {message.direction === 'OUTBOUND' && <p className="mb-1 text-[10px] font-semibold text-cardi-leaf">{message.authorType === 'ADMIN' ? (message.authorName || 'Admin') : 'Bot · Vertex AI'}</p>}
-          {message.attachmentData && message.attachmentMimeType && <img alt="Foto pelanggan" className="mb-2 max-h-64 rounded-md object-contain" src={'data:' + message.attachmentMimeType + ';base64,' + message.attachmentData} />}
+          {message.attachmentMimeType && conversation && <img alt="Foto pelanggan" loading="lazy" decoding="async" className="mb-2 max-h-64 rounded-md object-contain" src={`/api/inbox/conversations/${encodeURIComponent(conversation.id)}/messages/${encodeURIComponent(message.id)}/attachment`} />}
           {message.body && <p className="whitespace-pre-wrap break-words text-sm leading-6">{message.body}</p>}
         </div></div>)}
         <div ref={bottom} />

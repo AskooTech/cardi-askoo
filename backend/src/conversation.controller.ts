@@ -1,11 +1,14 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Header, NotFoundException, Param, Post, Query, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Header, NotFoundException, Param, Post, Query, Req, Res, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { Channel, ChatStatus, PipelineStage, Prisma } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
 import { DbService } from './db.service';
 import { VendorGuard, VendorRequest } from './session';
 import { simulationEnabled } from './simulation/simulation.controller';
 
 const connectionSelect = { channel: true, externalId: true, isSimulation: true } as const;
+// Media is served from its own cacheable route; a thread of 50 messages must not carry base64 images.
+const imageTypes = ['image/jpeg', 'image/png', 'image/webp'];
 function revision(body: Record<string, unknown>) {
   if (!Number.isSafeInteger(body?.revision) || Number(body.revision) < 0) throw new BadRequestException('Revision diperlukan. Muat ulang percakapan.');
   return Number(body.revision);
@@ -61,10 +64,23 @@ export class ConversationController {
     const messages = await this.db.message.findMany({
       where: { threadId: id, OR: cursor ? [{ sentAt: { lt: cursor.sentAt } }, { sentAt: cursor.sentAt, id: { lt: cursor.id } }] : undefined },
       orderBy: [{ sentAt: 'desc' }, { id: 'desc' }], take: 51,
-      select: { id: true, body: true, sentAt: true, direction: true, authorType: true, authorName: true, senderId: true, attachmentData: true, attachmentMimeType: true },
+      select: { id: true, body: true, sentAt: true, direction: true, authorType: true, authorName: true, senderId: true, attachmentMimeType: true },
     });
     const hasMore = messages.length > 50;
     return { ...thread, canReply: thread.connection.isSimulation && simulationEnabled(), messages: messages.slice(0, 50).reverse(), hasMore };
+  }
+
+  // Immutable: a stored message attachment never changes, so the browser refetches it only once.
+  @Get(':id/messages/:messageId/attachment')
+  async attachment(@Req() req: VendorRequest, @Param('id') id: string, @Param('messageId') messageId: string, @Res() response: Response) {
+    await this.thread(req.vendorId, id);
+    const message = await this.db.message.findFirst({ where: { id: messageId, threadId: id }, select: { attachmentData: true, attachmentMimeType: true } });
+    if (!message?.attachmentData || !message.attachmentMimeType || !imageTypes.includes(message.attachmentMimeType)) throw new NotFoundException();
+    response.setHeader('Content-Type', message.attachmentMimeType);
+    response.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    response.send(Buffer.from(message.attachmentData, 'base64'));
   }
 
   @Post(':id/stage')

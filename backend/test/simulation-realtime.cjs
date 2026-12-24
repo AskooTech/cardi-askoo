@@ -22,7 +22,10 @@ test('UI dispatches signed webhooks; persists media, deduplicates, and isolates 
   const connections = ['WHATSAPP', 'INSTAGRAM', 'SHOPEE'].map((channel) => ({ id: channel, vendorId: 'vendor0', channel, externalId: `sim_${channel}`, isSimulation: true, simulationProfile: { businessId: 'sim_business', phoneNumber: '6280000000001' } }));
   const messages = [], callbacks = [], waCallbacks = [];
   const db = {
-    session: { findUnique: async ({ where }) => sessions.get(where.tokenHash) },
+    session: {
+      findUnique: async ({ where }) => sessions.get(where.tokenHash),
+      findMany: async ({ where }) => where.tokenHash.in.map((hash) => sessions.get(hash)).filter(Boolean),
+    },
     connection: {
       findFirst: async ({ where }) => connections.find((c) => Object.entries(where).every(([k,v]) => c[k] === v)),
       findUnique: async ({ where }) => connections.find((c) => c.id === where.id),
@@ -112,7 +115,14 @@ test('UI dispatches signed webhooks; persists media, deduplicates, and isolates 
     const result = await response.json(); assert.equal(result.threadId, 'thread'); assert.ok(result.callbackId);
     await notified;
     assert.equal(messages.at(-1).attachmentData, png);
-    const payload = callbacks.at(-1).payload;
+    // The message row is the only copy of the media; the archived payload keeps a description of it.
+    const archived = callbacks.at(-1).payload;
+    assert.equal(archived.simulation_image, undefined);
+    assert.equal(archived.simulation_image_omitted.mimeType, 'image/png');
+    assert.equal(archived.simulation_image_omitted.bytes, Buffer.from(png, 'base64').length);
+    // A provider delivery retry resends the original payload, media included.
+    const payload = { ...archived, simulation_image: { data: png, mimeType: 'image/png' } };
+    delete payload.simulation_image_omitted;
     const signature = 'sha256=' + createHmac('sha256', process.env.CARDI_SIMULATION_SECRET).update(JSON.stringify(payload)).digest('hex');
     const path = `/simulation/webhooks/${connection.channel.toLowerCase()}`;
     const duplicate = await post(path, payload, signature); assert.equal(duplicate.status, 202); assert.equal((await duplicate.json()).duplicate, true);

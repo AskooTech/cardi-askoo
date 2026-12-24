@@ -182,6 +182,15 @@ export class SimulationController {
       throw new BadRequestException('Join this group before sending an attendance message.');
     }
     const key = { connectionId_externalId: { connectionId: connection.id, externalId: message.externalId } };
+    // The message row owns the media. Archiving the raw payload too would store the same base64 image
+    // a second time here and a third time in WhatsAppCallback, so the archives keep only its description.
+    const archived = ((): Prisma.InputJsonValue => {
+      if (!message.attachmentData) return payload as Prisma.InputJsonValue;
+      const { simulation_image: _omitted, ...rest } = payload as Record<string, unknown>;
+      return { ...rest, simulation_image_omitted: {
+        mimeType: message.attachmentMimeType, bytes: Buffer.byteLength(message.attachmentData, 'base64'), storedOn: 'message.attachmentData',
+      } } as Prisma.InputJsonValue;
+    })();
     try {
       const result = await this.db.$transaction(async (db) => {
         const existing = await db.message.findUnique({ where: key, include: { simulationCallback: true } });
@@ -196,7 +205,7 @@ export class SimulationController {
             connectionId: connection.id, externalId: message.externalId, senderId: message.sender,
             conversationId: message.groupId ?? message.sender, body: message.body, sentAt: message.sentAt,
             attachmentData: message.attachmentData, attachmentMimeType: message.attachmentMimeType,
-            simulationCallback: { create: { payload: payload as Prisma.InputJsonValue } },
+            simulationCallback: { create: { payload: archived } },
             attendanceEvent: group ? { create: {
               groupId: group.id, memberId: member!.id, status: 'REVIEW', reason: 'SIMULATION_NO_FACE_VERIFICATION',
             } } : undefined,
@@ -209,7 +218,7 @@ export class SimulationController {
         });
         if (provider === 'WHATSAPP') await db.whatsAppCallback.create({ data: {
           connectionId: connection.id, externalId: message.externalId, phoneNumber: message.sender,
-          recipientNumber: message.recipient, businessId: message.businessId, callback: payload as Prisma.InputJsonValue,
+          recipientNumber: message.recipient, businessId: message.businessId, callback: archived,
         } });
         return { duplicate: false, callback: stored.simulationCallback, threadId: thread.id };
       });
